@@ -52,6 +52,7 @@ import {
   noteLoopReducer,
   INITIAL_NOTE_LOOP_STATE,
   type NoteLoopState,
+  type NoteLoopEvent,
 } from './modules/practice-coach/noteLoop';
 import {
   buildSessionResult,
@@ -370,9 +371,9 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
     setPracticeMode(mode);
   };
 
-  const handleNoteTap = (noteId: string) => {
+  const dispatchNoteLoop = (event: NoteLoopEvent) => {
     if (practiceMode !== 'wait-for-me') return;
-    const nextState = noteLoopReducer(noteLoopState, { type: 'tap', noteId }, soloNoteIds);
+    const nextState = noteLoopReducer(noteLoopState, event, soloNoteIds);
     setNoteLoopState(nextState);
     if (nextState.range !== noteLoopState.range) {
       controllerRef.current?.setNoteLoop(nextState.range);
@@ -382,29 +383,10 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
     }
   };
 
-  const handleNoteHold = (noteId: string) => {
-    if (practiceMode !== 'wait-for-me') return;
-    const nextState = noteLoopReducer(noteLoopState, { type: 'hold', noteId }, soloNoteIds);
-    setNoteLoopState(nextState);
-    if (nextState.range !== noteLoopState.range) {
-      controllerRef.current?.setNoteLoop(nextState.range);
-    }
-    if (nextState.cursorJumpNoteId) {
-      controllerRef.current?.jumpToNote(nextState.cursorJumpNoteId);
-    }
-  };
-
-  const handleEmptyScoreTap = () => {
-    if (practiceMode !== 'wait-for-me') return;
-    const nextState = noteLoopReducer(noteLoopState, { type: 'emptyScoreTap' }, soloNoteIds);
-    setNoteLoopState(nextState);
-  };
-
-  const handleOutsideTap = () => {
-    if (practiceMode !== 'wait-for-me') return;
-    const nextState = noteLoopReducer(noteLoopState, { type: 'outsideTap' }, soloNoteIds);
-    setNoteLoopState(nextState);
-  };
+  const handleNoteTap = (noteId: string) => dispatchNoteLoop({ type: 'tap', noteId });
+  const handleNoteHold = (noteId: string) => dispatchNoteLoop({ type: 'hold', noteId });
+  const handleEmptyScoreTap = () => dispatchNoteLoop({ type: 'emptyScoreTap' });
+  const handleOutsideTap = () => dispatchNoteLoop({ type: 'outsideTap' });
 
   // --- Play screen copy -------------------------------------------------------
   const barsText = () => {
