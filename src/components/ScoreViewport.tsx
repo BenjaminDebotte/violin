@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { OpenSheetMusicDisplay, CursorType } from 'opensheetmusicdisplay';
+import type { NoteLoopRange, PlayableNote } from '../types/music';
 import {
   tagOsmdSvgNotes,
   syncNoteLabels,
+  syncLoopVisuals,
+  syncHoldProgress,
   clearRecordedNotes,
   repaintRecordedNotes,
   highlightCurrentNotes,
@@ -11,9 +14,12 @@ import {
   cursorContainsNoteId,
 } from './score/scoreSvg';
 import { scrollScoreViewport } from './score/scoreScroll';
+import { findNearestSoloNote } from './score/scoreHitTest';
+import { useNoteGestures } from '../hooks/useNoteGestures';
 
 export * from './score/scoreSvg';
 export * from './score/scoreScroll';
+export * from './score/scoreHitTest';
 
 function hasNoSvgElements(cursor: NonNullable<OpenSheetMusicDisplay['cursor']>): boolean {
   const gNotes = cursor.GNotesUnderCursor?.() ?? [];
@@ -121,6 +127,13 @@ export interface ScoreViewportProps {
   readonly noteLabels?: Readonly<Record<string, string>>;
   readonly onCursorStepChange?: (stepIndex: number) => void;
   readonly className?: string;
+  readonly onNoteTap?: (noteId: string) => void;
+  readonly onEmptyScoreTap?: () => void;
+  readonly onNoteHold?: (noteId: string) => void;
+  readonly loopSpan?: NoteLoopRange | null;
+  readonly armedNoteId?: string | null;
+  readonly soloNotes?: readonly PlayableNote[];
+  readonly gesturesEnabled?: boolean;
 }
 
 export const ScoreViewport: React.FC<ScoreViewportProps> = ({
@@ -132,6 +145,13 @@ export const ScoreViewport: React.FC<ScoreViewportProps> = ({
   noteLabels,
   onCursorStepChange,
   className = '',
+  onNoteTap,
+  onEmptyScoreTap,
+  onNoteHold,
+  loopSpan = null,
+  armedNoteId = null,
+  soloNotes,
+  gesturesEnabled = true,
 }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -141,6 +161,9 @@ export const ScoreViewport: React.FC<ScoreViewportProps> = ({
   const activeNoteIdRef = useRef<string | null>(activeNoteId);
   const viewModeRef = useRef<'page' | 'ribbon'>(viewMode);
   const noteLabelsRef = useRef<Readonly<Record<string, string>> | undefined>(noteLabels);
+  const loopSpanRef = useRef<NoteLoopRange | null>(loopSpan);
+  const armedNoteIdRef = useRef<string | null>(armedNoteId);
+  const soloNotesRef = useRef<readonly PlayableNote[] | undefined>(soloNotes);
   const highlightedRef = useRef<Element[]>([]);
   const renderedSvgRef = useRef<Element | null>(null);
   const loadedXmlRef = useRef<string | undefined>(undefined);
@@ -151,6 +174,31 @@ export const ScoreViewport: React.FC<ScoreViewportProps> = ({
   activeNoteIdRef.current = activeNoteId;
   viewModeRef.current = viewMode;
   noteLabelsRef.current = noteLabels;
+  loopSpanRef.current = loopSpan;
+  armedNoteIdRef.current = armedNoteId;
+  soloNotesRef.current = soloNotes;
+
+  const { attach } = useNoteGestures({
+    enabled: gesturesEnabled,
+    findNoteIdAtPoint: (point) => {
+      const container = containerRef.current;
+      if (!container || !soloNotesRef.current) return null;
+      return findNearestSoloNote(point, container, soloNotesRef.current)?.id ?? null;
+    },
+    onNoteTap: (noteId) => onNoteTap?.(noteId),
+    onEmptyScoreTap: () => onEmptyScoreTap?.(),
+    onNoteHold: (noteId) => onNoteHold?.(noteId),
+    onHoldProgress: (progress, noteId) => {
+      const container = containerRef.current;
+      if (container) {
+        syncHoldProgress(container, noteId, progress);
+      }
+    },
+  });
+
+  useEffect(() => {
+    return attach(viewportRef.current);
+  }, [attach]);
 
   // Initialize OSMD instance
   useEffect(() => {
@@ -226,6 +274,12 @@ export const ScoreViewport: React.FC<ScoreViewportProps> = ({
       activeNoteIdRef.current,
     );
     repaintRecordedNotes(container);
+    syncLoopVisuals(
+      container,
+      loopSpanRef.current,
+      armedNoteIdRef.current,
+      soloNotesRef.current?.map((n) => n.id),
+    );
     highlightedRef.current = highlightCurrentNotes(
       osmd,
       highlightedRef.current,
@@ -336,6 +390,18 @@ export const ScoreViewport: React.FC<ScoreViewportProps> = ({
     syncNoteLabels(container, noteLabels);
   }, [noteLabels, isLoading]);
 
+  // Update loop markers and bands when loopSpan or armedNoteId changes
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || isLoading) return;
+    syncLoopVisuals(
+      container,
+      loopSpan,
+      armedNoteId,
+      soloNotes?.map((n) => n.id),
+    );
+  }, [loopSpan, armedNoteId, soloNotes, isLoading]);
+
   // Re-align the vertical band when the viewport height changes (e.g. fingering hint toggled)
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -397,6 +463,12 @@ export const ScoreViewport: React.FC<ScoreViewportProps> = ({
       ref={viewportRef}
       data-testid="score-scroll-viewport"
       data-note-labels={noteLabels ? 'on' : undefined}
+      style={{
+        touchAction: 'pan-x pan-y',
+        WebkitTouchCallout: 'none',
+        userSelect: 'none',
+      }}
+      onContextMenu={(e) => e.preventDefault()}
       className={`relative flex-1 min-h-0 w-full h-full select-none ${
         viewMode === 'ribbon'
           ? 'overflow-x-auto overflow-y-hidden whitespace-nowrap'

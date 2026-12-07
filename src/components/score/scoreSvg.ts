@@ -1,4 +1,5 @@
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
+import type { NoteLoopRange } from '../../types/music';
 
 export type NoteGradeColor = 'green' | 'yellow' | 'red' | 'active' | 'reset' | 'pending';
 
@@ -260,6 +261,12 @@ export const CURRENT_NOTE_CLASS = 'score-note-current';
 /** SVG <text> class for note names drawn under each tagged violin note. */
 export const NOTE_NAME_CLASS = 'score-note-name';
 
+/** CSS classes for loop visuals in SVG. */
+export const ARMED_MARKER_CLASS = 'score-armed-marker';
+export const LOOP_BAND_CLASS = 'score-loop-band';
+export const LOOP_MARKER_CLASS = 'score-loop-marker';
+export const HOLD_RING_CLASS = 'score-hold-ring';
+
 export type BBoxLike = { x: number; y: number; width: number; height: number };
 
 export function safeGetBBox(el: Element | null): BBoxLike | null {
@@ -425,3 +432,216 @@ export function cursorContainsNoteId(
     return el?.getAttribute('data-note-id') === noteId;
   });
 }
+
+/**
+ * Draws or updates loop markers and background bands in the SVG.
+ */
+export function syncLoopVisuals(
+  container: Element,
+  loopSpan?: NoteLoopRange | null,
+  armedNoteId?: string | null,
+  orderedSoloNoteIds?: readonly string[],
+): void {
+  // 1. Remove previous markers and bands
+  container
+    .querySelectorAll(`.${ARMED_MARKER_CLASS}, .${LOOP_BAND_CLASS}, .${LOOP_MARKER_CLASS}`)
+    .forEach((el) => el.remove());
+
+  const svg = container.querySelector('svg');
+  if (!svg) return;
+
+  // 2. Armed marker
+  if (armedNoteId) {
+    const el = container.querySelector(`[data-note-id="${armedNoteId}"]`);
+    if (el) {
+      const bbox = safeGetBBox(el);
+      const headBox = safeGetBBox(el.querySelector('.vf-notehead'));
+      const cx =
+        headBox && headBox.width > 0
+          ? headBox.x + headBox.width / 2
+          : bbox
+            ? bbox.x + bbox.width / 2
+            : 0;
+      const cy =
+        headBox && headBox.height > 0
+          ? headBox.y + headBox.height / 2
+          : bbox
+            ? bbox.y + bbox.height / 2
+            : 0;
+
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('class', ARMED_MARKER_CLASS);
+      circle.setAttribute('cx', `${Math.round(cx * 10) / 10}`);
+      circle.setAttribute('cy', `${Math.round(cy * 10) / 10}`);
+      circle.setAttribute('r', '14');
+      circle.setAttribute('fill', '#f0a630');
+      circle.setAttribute('fill-opacity', '0.15');
+      circle.setAttribute('stroke', '#f0a630');
+      circle.setAttribute('stroke-width', '2.5');
+      circle.setAttribute('pointer-events', 'none');
+      svg.appendChild(circle);
+    }
+  }
+
+  // 3. Loop band & start/end markers
+  if (loopSpan) {
+    let noteIdsToInclude: readonly string[] = [];
+    if (orderedSoloNoteIds && orderedSoloNoteIds.length > 0) {
+      const startIdx = orderedSoloNoteIds.indexOf(loopSpan.startNoteId);
+      const endIdx = orderedSoloNoteIds.indexOf(loopSpan.endNoteId);
+      if (startIdx !== -1 && endIdx !== -1) {
+        const [minIdx, maxIdx] = startIdx <= endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+        noteIdsToInclude = orderedSoloNoteIds.slice(minIdx, maxIdx + 1);
+      }
+    } else {
+      noteIdsToInclude = [loopSpan.startNoteId, loopSpan.endNoteId];
+    }
+
+    interface NoteBox {
+      id: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    }
+    const noteBoxes: NoteBox[] = [];
+    for (const id of noteIdsToInclude) {
+      const el = container.querySelector(`[data-note-id="${id}"]`);
+      if (!el) continue;
+      const b = safeGetBBox(el.querySelector('.vf-notehead')) ?? safeGetBBox(el);
+      if (b) {
+        noteBoxes.push({ id, x: b.x, y: b.y, width: b.width, height: b.height });
+      }
+    }
+
+    if (noteBoxes.length === 0) return;
+
+    // Group notes by line/system (close y within 30px)
+    const systems: NoteBox[][] = [];
+    for (const nb of noteBoxes) {
+      let sys = systems.find((s) => Math.abs(s[0].y - nb.y) < 30);
+      if (!sys) {
+        sys = [];
+        systems.push(sys);
+      }
+      sys.push(nb);
+    }
+
+    systems.sort((a, b) => a[0].y - b[0].y);
+
+    systems.forEach((sys, sysIdx) => {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+
+      for (const nb of sys) {
+        minX = Math.min(minX, nb.x);
+        maxX = Math.max(maxX, nb.x + nb.width);
+        minY = Math.min(minY, nb.y);
+        maxY = Math.max(maxY, nb.y + nb.height);
+      }
+
+      const padX = 6;
+      const padY = 6;
+      const bandX = Math.round((minX - padX) * 10) / 10;
+      const bandY = Math.round((minY - padY) * 10) / 10;
+      const bandW = Math.round((maxX - minX + padX * 2) * 10) / 10;
+      const bandH = Math.round((maxY - minY + padY * 2) * 10) / 10;
+
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('class', LOOP_BAND_CLASS);
+      rect.setAttribute('x', `${bandX}`);
+      rect.setAttribute('y', `${bandY}`);
+      rect.setAttribute('width', `${bandW}`);
+      rect.setAttribute('height', `${bandH}`);
+      rect.setAttribute('rx', '4');
+      rect.setAttribute('fill', '#f0a630');
+      rect.setAttribute('fill-opacity', '0.2');
+      rect.setAttribute('pointer-events', 'none');
+      svg.insertBefore(rect, svg.firstChild);
+
+      if (sysIdx === 0) {
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('class', `${LOOP_MARKER_CLASS} score-loop-start`);
+        line.setAttribute('x1', `${bandX}`);
+        line.setAttribute('y1', `${bandY}`);
+        line.setAttribute('x2', `${bandX}`);
+        line.setAttribute('y2', `${bandY + bandH}`);
+        line.setAttribute('stroke', '#f0a630');
+        line.setAttribute('stroke-width', '3');
+        line.setAttribute('stroke-linecap', 'round');
+        line.setAttribute('pointer-events', 'none');
+        svg.appendChild(line);
+      }
+
+      if (sysIdx === systems.length - 1) {
+        const endX = bandX + bandW;
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('class', `${LOOP_MARKER_CLASS} score-loop-end`);
+        line.setAttribute('x1', `${endX}`);
+        line.setAttribute('y1', `${bandY}`);
+        line.setAttribute('x2', `${endX}`);
+        line.setAttribute('y2', `${bandY + bandH}`);
+        line.setAttribute('stroke', '#f0a630');
+        line.setAttribute('stroke-width', '3');
+        line.setAttribute('stroke-linecap', 'round');
+        line.setAttribute('pointer-events', 'none');
+        svg.appendChild(line);
+      }
+    });
+  }
+}
+
+/**
+ * Draws or updates the circular hold-progress ring around targetNoteId.
+ */
+export function syncHoldProgress(
+  container: Element,
+  targetNoteId: string | null,
+  progress: number,
+): void {
+  container.querySelectorAll(`.${HOLD_RING_CLASS}`).forEach((el) => el.remove());
+  if (!targetNoteId || progress <= 0) return;
+
+  const svg = container.querySelector('svg');
+  if (!svg) return;
+
+  const el = container.querySelector(`[data-note-id="${targetNoteId}"]`);
+  if (!el) return;
+
+  const bbox = safeGetBBox(el);
+  const headBox = safeGetBBox(el.querySelector('.vf-notehead'));
+  const cx =
+    headBox && headBox.width > 0
+      ? headBox.x + headBox.width / 2
+      : bbox
+        ? bbox.x + bbox.width / 2
+        : 0;
+  const cy =
+    headBox && headBox.height > 0
+      ? headBox.y + headBox.height / 2
+      : bbox
+        ? bbox.y + bbox.height / 2
+        : 0;
+
+  const radius = 14;
+  const circumference = Math.round(2 * Math.PI * radius * 10) / 10;
+  const offset = Math.round(circumference * (1 - Math.min(1, Math.max(0, progress))) * 10) / 10;
+
+  const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  circle.setAttribute('class', HOLD_RING_CLASS);
+  circle.setAttribute('cx', `${Math.round(cx * 10) / 10}`);
+  circle.setAttribute('cy', `${Math.round(cy * 10) / 10}`);
+  circle.setAttribute('r', `${radius}`);
+  circle.setAttribute('fill', 'none');
+  circle.setAttribute('stroke', '#f0a630');
+  circle.setAttribute('stroke-width', '2.5');
+  circle.setAttribute('stroke-dasharray', `${circumference}`);
+  circle.setAttribute('stroke-dashoffset', `${offset}`);
+  circle.setAttribute('transform', `rotate(-90 ${Math.round(cx * 10) / 10} ${Math.round(cy * 10) / 10})`);
+  circle.setAttribute('pointer-events', 'none');
+
+  svg.appendChild(circle);
+}
+
