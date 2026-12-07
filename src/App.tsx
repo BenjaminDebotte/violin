@@ -369,6 +369,9 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
     if (practiceMode !== 'wait-for-me') return;
     const nextState = noteLoopReducer(noteLoopState, { type: 'tap', noteId }, soloNoteIds);
     setNoteLoopState(nextState);
+    if (nextState.range !== noteLoopState.range) {
+      controllerRef.current?.setNoteLoop(nextState.range);
+    }
     if (nextState.cursorJumpNoteId) {
       controllerRef.current?.jumpToNote(nextState.cursorJumpNoteId);
     }
@@ -378,6 +381,9 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
     if (practiceMode !== 'wait-for-me') return;
     const nextState = noteLoopReducer(noteLoopState, { type: 'hold', noteId }, soloNoteIds);
     setNoteLoopState(nextState);
+    if (nextState.range !== noteLoopState.range) {
+      controllerRef.current?.setNoteLoop(nextState.range);
+    }
     if (nextState.cursorJumpNoteId) {
       controllerRef.current?.jumpToNote(nextState.cursorJumpNoteId);
     }

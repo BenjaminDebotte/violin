@@ -272,4 +272,101 @@ describe('PracticeController noteLoop and jumpToNote', () => {
 
     controller.dispose();
   });
+
+  it('does not reset cursor or loopCount on redundant setNoteLoop with unchanged range', () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+    });
+
+    controller.setNoteLoop({ startNoteId: 'n2', endNoteId: 'n4' });
+    expect(controller.activeNote?.id).toBe('n2');
+
+    // Move cursor inside loop to n3
+    controller.jumpToNote('n3');
+    expect(controller.activeNote?.id).toBe('n3');
+
+    // Redundant call with identical range must be a no-op
+    controller.setNoteLoop({ startNoteId: 'n2', endNoteId: 'n4' });
+    expect(controller.activeNote?.id).toBe('n3');
+
+    // Redundant call with null when already null must not reset cursor
+    controller.setNoteLoop(null);
+    expect(controller.activeNote?.id).toBe('n1');
+    controller.jumpToNote('n5');
+    expect(controller.activeNote?.id).toBe('n5');
+
+    controller.setNoteLoop(null);
+    expect(controller.activeNote?.id).toBe('n5');
+
+    controller.dispose();
+  });
+
+  it('resets cursor to loop start when a new loop is set', () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+    });
+
+    controller.jumpToNote('n5');
+    expect(controller.activeNote?.id).toBe('n5');
+
+    // Setting a new loop moves cursor to loop start (n2)
+    controller.setNoteLoop({ startNoteId: 'n2', endNoteId: 'n4' });
+    expect(controller.activeNote?.id).toBe('n2');
+
+    // Setting a different loop moves cursor to new loop start (n3)
+    controller.setNoteLoop({ startNoteId: 'n3', endNoteId: 'n5' });
+    expect(controller.activeNote?.id).toBe('n3');
+
+    controller.dispose();
+  });
+
+  it('allows jumping outside loop when range is cleared synchronously, and redundant setNoteLoop preserves jump', () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+    });
+
+    controller.setNoteLoop({ startNoteId: 'n2', endNoteId: 'n4' });
+    expect(controller.activeNote?.id).toBe('n2');
+
+    // Tapping outside loop: range is cleared to null synchronously before jumpToNote
+    controller.setNoteLoop(null);
+    const jumped = controller.jumpToNote('n5');
+    expect(jumped).toBe(true);
+    expect(controller.activeNote?.id).toBe('n5');
+
+    // Subsequent redundant setNoteLoop(null) (from useEffect) does NOT wipe cursor to n1
+    controller.setNoteLoop(null);
+    expect(controller.activeNote?.id).toBe('n5');
+
+    controller.dispose();
+  });
+
+  it('allows holding inside loop to clear loop and jump to held note', () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+    });
+
+    controller.setNoteLoop({ startNoteId: 'n2', endNoteId: 'n4' });
+    expect(controller.activeNote?.id).toBe('n2');
+
+    // Holding note n3 inside loop: range is cleared to null synchronously before jumpToNote
+    controller.setNoteLoop(null);
+    const jumped = controller.jumpToNote('n3');
+    expect(jumped).toBe(true);
+    expect(controller.activeNote?.id).toBe('n3');
+
+    // Subsequent redundant setNoteLoop(null) does NOT wipe cursor to n1
+    controller.setNoteLoop(null);
+    expect(controller.activeNote?.id).toBe('n3');
+
+    controller.dispose();
+  });
 });

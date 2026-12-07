@@ -616,7 +616,19 @@ export class PracticeController {
     this._emitState();
   }
 
+  private _isSameNoteLoop(
+    a: NoteLoopRange | null,
+    b: NoteLoopRange | null,
+  ): boolean {
+    if (a === null && b === null) return true;
+    if (a === null || b === null) return false;
+    return a.startNoteId === b.startNoteId && a.endNoteId === b.endNoteId;
+  }
+
   public setNoteLoop(noteLoop: NoteLoopRange | null): void {
+    if (this._isSameNoteLoop(this._noteLoop, noteLoop)) {
+      return;
+    }
     this._noteLoop = noteLoop;
     this._loopCount = 0;
     this._resetHint();
