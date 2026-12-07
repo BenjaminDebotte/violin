@@ -2,7 +2,7 @@
 - [x] T1 types + noteLoopReducer
 - [x] T2 evaluator note-slice + jumpToNote
 - [x] T3 controller + App state + hard-bars mapping
-- [ ] T4 hit test + gesture hook
+- [x] T4 hit test + gesture hook
 - [ ] T5 ScoreViewport rendering (ring, band, markers, touch CSS)
 - [ ] T6 PlayPage wiring, banner, outside-tap cancel, remove Loop button + TopBar
 - [ ] T7 version 0.3.0, docs, headless touch verification
