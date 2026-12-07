@@ -6,52 +6,47 @@ import {
   NOTE_SNAP_RADIUS_PX,
 } from '../../src/components/score/scoreHitTest';
 
-function createNote(
-  id: string,
-  opts: {
-    measureNumber?: number;
-    isSolo?: boolean;
-    hasPitch?: boolean;
-    tiedNoteIds?: string[];
-  } = {},
-): PlayableNote {
-  const hasPitch = opts.hasPitch ?? true;
-  return {
-    id,
-    measureNumber: opts.measureNumber ?? 1,
-    partIndex: 0,
-    isSolo: opts.isSolo ?? true,
-    pitch: hasPitch
-      ? {
-          step: 'A',
-          alter: 0,
-          octave: 4,
-          midiNumber: 69,
-          label: 'A4',
-          frequencyHz440: 440,
-        }
+const createNote = (id: string, opts: { hasPitch?: boolean; tiedNoteIds?: string[] } = {}): PlayableNote => ({
+  id,
+  measureNumber: 1,
+  partIndex: 0,
+  isSolo: true,
+  tiedNoteIds: opts.tiedNoteIds ?? [],
+  cursorStepIndex: 0,
+  pitch:
+    opts.hasPitch ?? true
+      ? { step: 'A', alter: 0, octave: 4, midiNumber: 69, label: 'A4', frequencyHz440: 440 }
       : null,
-    startBeat: 0,
-    durationBeats: 1,
-    startTimeMs: 0,
-    durationMs: 500,
-    cursorStepIndex: 0,
-    tiedNoteIds: opts.tiedNoteIds ?? [],
-  };
-}
+  startBeat: 0,
+  durationBeats: 1,
+  startTimeMs: 0,
+  durationMs: 500,
+});
 
-function mockElementRect(el: Element, left: number, top: number, width = 10, height = 10): void {
-  el.getBoundingClientRect = () => ({
-    left,
-    top,
-    right: left + width,
-    bottom: top + height,
-    width,
-    height,
-    x: left,
-    y: top,
-    toJSON: () => ({}),
-  } as DOMRect);
+function addNoteEl(
+  container: HTMLElement,
+  id: string,
+  left: number,
+  top: number,
+  width = 10,
+  height = 10,
+): HTMLElement {
+  const el = document.createElement('div');
+  el.setAttribute('data-note-id', id);
+  el.getBoundingClientRect = () =>
+    ({
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+  container.appendChild(el);
+  return el;
 }
 
 describe('scoreHitTest', () => {
@@ -59,118 +54,50 @@ describe('scoreHitTest', () => {
     expect(NOTE_SNAP_RADIUS_PX).toBe(28);
   });
 
-  it('finds the nearest solo note within 28 px', () => {
+  it.each([
+    ['within 28 px (dist 10)', 115, 105, 'p0-m1-n1'],
+    ['farther than 28 px (dist 45)', 150, 105, null],
+  ])('finds nearest solo note: %s', (_desc, clientX, clientY, expectedId) => {
     const container = document.createElement('div');
-    const noteEl = document.createElement('div');
-    noteEl.setAttribute('data-note-id', 'p0-m1-n1');
-    mockElementRect(noteEl, 100, 100, 10, 10); // center is 105, 105
-    container.appendChild(noteEl);
-
-    const soloNotes = [createNote('p0-m1-n1')];
-
-    // Tap at (115, 105): dx=10, dy=0 -> dist=10 <= 28
-    const hit = findNearestSoloNote({ clientX: 115, clientY: 105 }, container, soloNotes);
-    expect(hit?.id).toBe('p0-m1-n1');
+    addNoteEl(container, 'p0-m1-n1', 100, 100);
+    const hit = findNearestSoloNote({ clientX, clientY }, container, [createNote('p0-m1-n1')]);
+    expect(hit?.id ?? null).toBe(expectedId);
   });
 
-  it('returns null when the pointer is farther than 28 px from any note', () => {
+  it('resolves tied continuation note elements to head note', () => {
     const container = document.createElement('div');
-    const noteEl = document.createElement('div');
-    noteEl.setAttribute('data-note-id', 'p0-m1-n1');
-    mockElementRect(noteEl, 100, 100, 10, 10); // center is 105, 105
-    container.appendChild(noteEl);
-
-    const soloNotes = [createNote('p0-m1-n1')];
-
-    // Tap at (150, 105): dx=45 > 28
-    const hit = findNearestSoloNote({ clientX: 150, clientY: 105 }, container, soloNotes);
-    expect(hit).toBeNull();
-  });
-
-  it('resolves tied continuation note elements to the head note', () => {
-    const container = document.createElement('div');
-
-    // Head note element
-    const headEl = document.createElement('div');
-    headEl.setAttribute('data-note-id', 'p0-m1-n1');
-    mockElementRect(headEl, 50, 100, 10, 10);
-    container.appendChild(headEl);
-
-    // Tied continuation note element (e.g. across barline)
-    const contEl = document.createElement('div');
-    contEl.setAttribute('data-note-id', 'p0-m2-n0');
-    mockElementRect(contEl, 200, 100, 10, 10); // center 205, 105
-    container.appendChild(contEl);
-
+    addNoteEl(container, 'p0-m1-n1', 50, 100);
+    addNoteEl(container, 'p0-m2-n0', 200, 100);
     const headNote = createNote('p0-m1-n1', { tiedNoteIds: ['p0-m1-n1', 'p0-m2-n0'] });
-    const soloNotes = [headNote];
-
-    // Tapping near continuation element (205, 105) resolves to head note
-    const hit = findNearestSoloNote({ clientX: 205, clientY: 105 }, container, soloNotes);
+    const hit = findNearestSoloNote({ clientX: 205, clientY: 105 }, container, [headNote]);
     expect(hit?.id).toBe('p0-m1-n1');
   });
 
-  it('ignores rest note elements (pitch is null in timeline)', () => {
+  it.each([
+    ['rest element (null pitch)', [createNote('rest-1', { hasPitch: false })], 'rest-1'],
+    ['non-solo instrument', [createNote('p0-solo')], 'p1-accompaniment'],
+  ])('ignores %s', (_desc, timeline, elId) => {
     const container = document.createElement('div');
-    const restEl = document.createElement('div');
-    restEl.setAttribute('data-note-id', 'rest-1');
-    mockElementRect(restEl, 100, 100, 10, 10);
-    container.appendChild(restEl);
-
-    const restNote = createNote('rest-1', { hasPitch: false });
-    const hit = findNearestSoloNote({ clientX: 105, clientY: 105 }, container, [restNote]);
-    expect(hit).toBeNull();
+    addNoteEl(container, elId, 100, 100);
+    expect(findNearestSoloNote({ clientX: 105, clientY: 105 }, container, timeline)).toBeNull();
   });
 
-  it('ignores non-solo instruments (not in soloNotes timeline)', () => {
+  it('picks closest note when multiple notes are within 28 px', () => {
     const container = document.createElement('div');
-    const pianoEl = document.createElement('div');
-    pianoEl.setAttribute('data-note-id', 'p1-m1-n1'); // piano accompaniment
-    mockElementRect(pianoEl, 100, 100, 10, 10);
-    container.appendChild(pianoEl);
-
-    const violinSolo = createNote('p0-m1-n1');
-    const hit = findNearestSoloNote({ clientX: 105, clientY: 105 }, container, [violinSolo]);
-    expect(hit).toBeNull();
-  });
-
-  it('picks the closest note when multiple notes are within 28 px', () => {
-    const container = document.createElement('div');
-
-    const note1 = document.createElement('div');
-    note1.setAttribute('data-note-id', 'n1');
-    mockElementRect(note1, 100, 100, 10, 10); // center 105, 105
-    container.appendChild(note1);
-
-    const note2 = document.createElement('div');
-    note2.setAttribute('data-note-id', 'n2');
-    mockElementRect(note2, 130, 100, 10, 10); // center 135, 105
-    container.appendChild(note2);
-
-    const soloNotes = [createNote('n1'), createNote('n2')];
-
-    // Tap at (115, 105): dist to n1 is 10 px, dist to n2 is 20 px
-    const hit = findNearestSoloNote({ clientX: 115, clientY: 105 }, container, soloNotes);
-    expect(hit?.id).toBe('n1');
-
-    // Tap at (126, 105): dist to n1 is 21 px, dist to n2 is 9 px
-    const hit2 = findNearestSoloNote({ clientX: 126, clientY: 105 }, container, soloNotes);
-    expect(hit2?.id).toBe('n2');
+    addNoteEl(container, 'n1', 100, 100);
+    addNoteEl(container, 'n2', 130, 100);
+    const notes = [createNote('n1'), createNote('n2')];
+    expect(findNearestSoloNote({ clientX: 115, clientY: 105 }, container, notes)?.id).toBe('n1');
+    expect(findNearestSoloNote({ clientX: 126, clientY: 105 }, container, notes)?.id).toBe('n2');
   });
 
   it('hitTestSoloNote returns element and centre info', () => {
     const container = document.createElement('div');
-    const noteEl = document.createElement('div');
-    noteEl.setAttribute('data-note-id', 'n1');
-    mockElementRect(noteEl, 100, 50, 20, 20); // center 110, 60
-    container.appendChild(noteEl);
-
-    const soloNotes = [createNote('n1')];
-    const res = hitTestSoloNote({ clientX: 112, clientY: 60 }, container, soloNotes);
-
+    const el = addNoteEl(container, 'n1', 100, 50, 20, 20);
+    const res = hitTestSoloNote({ clientX: 112, clientY: 60 }, container, [createNote('n1')]);
     expect(res).not.toBeNull();
     expect(res?.note.id).toBe('n1');
-    expect(res?.element).toBe(noteEl);
+    expect(res?.element).toBe(el);
     expect(res?.centre).toEqual({ x: 110, y: 60 });
     expect(res?.distance).toBe(2);
   });
