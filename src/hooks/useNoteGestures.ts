@@ -202,6 +202,16 @@ export function useNoteGestures({
   );
 
   useEffect(() => {
+    if (!enabled) {
+      clearTimers();
+      const s = gestureStateRef.current;
+      s.cancelled = true;
+      s.pointerId = null;
+      optionsRef.current.onHoldProgress?.(0, null);
+    }
+  }, [enabled, clearTimers]);
+
+  useEffect(() => {
     return () => {
       clearTimers();
     };

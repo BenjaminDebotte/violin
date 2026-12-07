@@ -337,4 +337,43 @@ describe('useNoteGestures', () => {
     expect(onNoteTap).not.toHaveBeenCalled();
     expect(onNoteHold).not.toHaveBeenCalled();
   });
+
+  it('clears timers, marks cancelled, and resets progress when enabled flips to false mid-gesture', () => {
+    const onNoteHold = vi.fn();
+    const onHoldProgress = vi.fn();
+
+    let enabled = true;
+    const { result, rerender } = renderHook(() =>
+      useNoteGestures({
+        enabled,
+        findNoteIdAtPoint: () => 'note-1',
+        onNoteHold,
+        onHoldProgress,
+      }),
+    );
+
+    const target = document.createElement('div');
+    result.current.attach(target);
+
+    act(() => {
+      target.dispatchEvent(
+        new PointerEvent('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, button: 0 }),
+      );
+      vi.advanceTimersByTime(500);
+    });
+
+    expect(onHoldProgress).toHaveBeenCalledWith(expect.any(Number), 'note-1');
+
+    // Flip enabled to false mid-gesture (e.g. user toggled to Play-Along)
+    enabled = false;
+    rerender();
+
+    expect(onHoldProgress).toHaveBeenLastCalledWith(0, null);
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    expect(onNoteHold).not.toHaveBeenCalled();
+  });
 });
