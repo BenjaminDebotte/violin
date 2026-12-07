@@ -1,5 +1,5 @@
 # Todo: note loop
-- [ ] T1 types + noteLoopReducer
+- [x] T1 types + noteLoopReducer
 - [ ] T2 evaluator note-slice + jumpToNote
 - [ ] T3 controller + App state + hard-bars mapping
 - [ ] T4 hit test + gesture hook

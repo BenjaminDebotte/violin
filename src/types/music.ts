@@ -99,6 +99,11 @@ export interface MeasureLoopRange {
   readonly endMeasure: number;
 }
 
+export interface NoteLoopRange {
+  readonly startNoteId: string;
+  readonly endNoteId: string;
+}
+
 export interface PracticeSettings {
   readonly mode: PracticeMode;
   readonly tempoScale: number;
