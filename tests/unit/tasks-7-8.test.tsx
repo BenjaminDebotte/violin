@@ -32,15 +32,21 @@ describe('Task 7: AppShell Component', () => {
 
     fireEvent.click(tuneTab);
     expect(handleNavigate).toHaveBeenCalledWith('tune');
+
+    // Footer with version and helpful info is visible
+    expect(screen.getByTestId('app-footer')).toBeDefined();
+    expect(screen.getByText(/Violin Coach/i)).toBeDefined();
+    expect(screen.getByText(/Tuning: /i)).toBeDefined();
   });
 
-  it('hides the tab bar on the full-screen play page', () => {
+  it('hides the tab bar and footer on the full-screen play page', () => {
     render(
       <AppShell activePage="play" onNavigate={vi.fn()}>
         <div>Play</div>
       </AppShell>,
     );
     expect(screen.queryByRole('navigation', { name: 'Main navigation' })).toBeNull();
+    expect(screen.queryByTestId('app-footer')).toBeNull();
   });
 
   it('maps legacy hashes onto the new pages', () => {
@@ -155,6 +161,30 @@ describe('Task 8: Dedicated Pages (SongsPage, TunerPage, SettingsPage)', () => {
       expect(screen.getByText(/Earbuds and microphone tips/i)).toBeDefined();
       expect(screen.getByText(/Bluetooth delay is fine/i)).toBeDefined();
       expect(screen.getByText(/350 ms late/i)).toBeDefined();
+    });
+
+    it('toggles keep screen awake switch in Settings', () => {
+      const handleWakeLockChange = vi.fn();
+      render(
+        <SettingsPage
+          referenceA4Hz={440}
+          onReferenceA4Change={vi.fn()}
+          strictness="medium"
+          onStrictnessChange={vi.fn()}
+          customToleranceCents={15}
+          onCustomToleranceCentsChange={vi.fn()}
+          selectedMicDeviceId={null}
+          wakeLockEnabled={true}
+          onWakeLockEnabledChange={handleWakeLockChange}
+        />,
+      );
+
+      const switchBtn = screen.getByRole('switch', { name: /keep screen awake/i });
+      expect(switchBtn).toBeDefined();
+      expect(switchBtn.getAttribute('aria-checked')).toBe('true');
+
+      fireEvent.click(switchBtn);
+      expect(handleWakeLockChange).toHaveBeenCalledWith(false);
     });
   });
 });
