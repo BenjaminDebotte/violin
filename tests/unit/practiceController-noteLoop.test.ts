@@ -71,6 +71,7 @@ function createTimeline(): ScoreTimeline {
       createSoloNote('n2', 1, 71, 493.88, 2),
       createSoloNote('n3', 2, 72, 523.25, 3),
       createSoloNote('n4', 3, 74, 587.33, 4),
+      createSoloNote('n5', 3, 76, 659.25, 5),
     ],
     accompanimentNotes: [],
     totalDurationMs: 6000,
@@ -215,6 +216,59 @@ describe('PracticeController noteLoop and jumpToNote', () => {
     controller.setNoteLoop(null);
     expect(controller.noteLoop).toBeNull();
     expect(controller.activeNote?.id).toBe('n1');
+
+    controller.dispose();
+  });
+
+  it('preserves pre-session jumpToNote position when starting Wait-for-Me session', async () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+    });
+
+    const jumped = controller.jumpToNote('n5');
+    expect(jumped).toBe(true);
+    expect(controller.activeNote?.id).toBe('n5');
+
+    await controller.start();
+    expect(controller.activeNote?.id).toBe('n5');
+
+    // Stop resets to the beginning of the piece/loop
+    controller.stop();
+    expect(controller.activeNote?.id).toBe('n1');
+
+    // Starting again without jumping starts at the beginning
+    await controller.start();
+    expect(controller.activeNote?.id).toBe('n1');
+
+    controller.dispose();
+  });
+
+  it('preserves note within active loop when jumped before start', async () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+    });
+
+    controller.setNoteLoop({ startNoteId: 'n2', endNoteId: 'n4' });
+    expect(controller.activeNote?.id).toBe('n2');
+
+    // Jump to n3 inside the loop before start
+    const jumped = controller.jumpToNote('n3');
+    expect(jumped).toBe(true);
+    expect(controller.activeNote?.id).toBe('n3');
+
+    await controller.start();
+    expect(controller.activeNote?.id).toBe('n3');
+
+    // Stop resets to loop start (n2)
+    controller.stop();
+    expect(controller.activeNote?.id).toBe('n2');
+
+    await controller.start();
+    expect(controller.activeNote?.id).toBe('n2');
 
     controller.dispose();
   });

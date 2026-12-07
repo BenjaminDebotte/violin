@@ -304,7 +304,9 @@ export class PracticeController {
    * Starts practice session according to current mode (Wait-for-Me vs. Play-Along).
    */
   public async start(): Promise<void> {
-    this.stop();
+    if (this._isRunning) {
+      this.stop();
+    }
 
     this._isRunning = true;
     this._isPaused = false;
@@ -315,7 +317,7 @@ export class PracticeController {
     this._countInBeat = null;
 
     if (this._mode === 'wait-for-me') {
-      this._waitForMeEvaluator.reset();
+      this._waitForMeEvaluator.reset(true);
       this._activeNote = this._waitForMeEvaluator.currentNote;
       this._cursorStepIndex = this._activeNote?.cursorStepIndex ?? 0;
       this._currentMeasureNumber = this._activeNote?.measureNumber ?? 1;

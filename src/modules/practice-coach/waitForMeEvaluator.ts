@@ -216,8 +216,10 @@ export class WaitForMeEvaluator {
 
   // --- Navigation & Reset ---
 
-  public reset(): void {
-    this._currentIndex = 0;
+  public reset(preserveIndex = false): void {
+    if (!preserveIndex || this._currentIndex < 0 || this._currentIndex >= this._activeNotes.length) {
+      this._currentIndex = 0;
+    }
     this._accumulatedHoldSec = 0;
     this._lastInTuneAudioTimeSec = null;
     this._results = [];
