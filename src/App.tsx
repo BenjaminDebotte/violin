@@ -172,7 +172,6 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
     sessionSummary: null,
     isDronePlaying: false,
     loopCount: 0,
-    loopRange: null,
     noteLoop: null,
     countInBeat: null,
     hint: null,

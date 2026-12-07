@@ -54,7 +54,6 @@ export interface PracticeControllerState {
   readonly sessionSummary: PracticeSessionSummary | null;
   readonly isDronePlaying: boolean;
   readonly loopCount: number;
-  readonly loopRange: MeasureLoopRange | null;
   readonly noteLoop: NoteLoopRange | null;
   readonly countInBeat: {
     readonly bar: number;
@@ -281,7 +280,6 @@ export class PracticeController {
       sessionSummary: this._sessionSummary,
       isDronePlaying: this._isDronePlaying,
       loopCount: this._loopCount,
-      loopRange: this._loopRange,
       noteLoop: this._noteLoop,
       countInBeat: this._countInBeat,
       hint: this._hint,

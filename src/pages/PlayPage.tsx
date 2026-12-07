@@ -146,7 +146,7 @@ export function PlayPage(props: PlayPageProps) {
             {subtitle}
           </p>
         </div>
-        {controllerState.noteLoop && (
+        {noteLoopState?.range && (
           <div
             className="min-h-8 px-2.5 rounded-full inline-flex items-center gap-1 text-[13px] font-bold tabular shrink-0"
             style={{
@@ -244,8 +244,7 @@ export function PlayPage(props: PlayPageProps) {
               onNoteTap={onNoteTap}
               onEmptyScoreTap={onEmptyScoreTap}
               onNoteHold={onNoteHold}
-              loopSpan={noteLoopState?.range}
-              armedNoteId={noteLoopState?.armedNoteId}
+              noteLoopState={noteLoopState}
               soloNotes={soloNotes}
               gesturesEnabled={practiceMode === 'wait-for-me'}
             />
