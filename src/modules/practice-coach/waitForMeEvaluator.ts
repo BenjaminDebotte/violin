@@ -3,6 +3,7 @@ import {
   type PitchSample,
   type NoteEvaluationResult,
   type MeasureLoopRange,
+  type NoteLoopRange,
 } from '../../types/music';
 import { frequencyToCentsDelta } from '../pitch-detection/pitchMath';
 
@@ -17,6 +18,8 @@ export interface WaitForMeEvaluatorOptions {
   readonly referenceA4Hz?: number;
   /** Optional measure loop boundaries */
   readonly loopRange?: MeasureLoopRange | null;
+  /** Optional note-to-note loop boundaries */
+  readonly noteLoop?: NoteLoopRange | null;
 }
 
 export interface WaitForMeStepResult {
@@ -76,6 +79,7 @@ export class WaitForMeEvaluator {
   private _toleranceCents: number;
   private _referenceA4Hz: number;
   private _loopRange: MeasureLoopRange | null;
+  private _noteLoop: NoteLoopRange | null;
 
   private _currentIndex = 0;
   private _accumulatedHoldSec = 0;
@@ -104,9 +108,11 @@ export class WaitForMeEvaluator {
     this._toleranceCents = options.toleranceCents ?? 15;
     this._referenceA4Hz = options.referenceA4Hz ?? 440;
     this._loopRange = options.loopRange ?? null;
+    this._noteLoop = options.noteLoop ?? null;
 
     this._activeNotes = this._filterNotesByLoop(
       this._allPlayableNotes,
+      this._noteLoop,
       this._loopRange,
     );
     this._isComplete = this._activeNotes.length === 0;
@@ -158,6 +164,10 @@ export class WaitForMeEvaluator {
     return this._loopRange;
   }
 
+  public get noteLoop(): NoteLoopRange | null {
+    return this._noteLoop;
+  }
+
   public get results(): readonly NoteEvaluationResult[] {
     return this._results;
   }
@@ -188,6 +198,17 @@ export class WaitForMeEvaluator {
     this._loopRange = loopRange;
     this._activeNotes = this._filterNotesByLoop(
       this._allPlayableNotes,
+      this._noteLoop,
+      this._loopRange,
+    );
+    this.reset();
+  }
+
+  public setNoteLoop(noteLoop: NoteLoopRange | null): void {
+    this._noteLoop = noteLoop;
+    this._activeNotes = this._filterNotesByLoop(
+      this._allPlayableNotes,
+      this._noteLoop,
       this._loopRange,
     );
     this.reset();
@@ -221,6 +242,19 @@ export class WaitForMeEvaluator {
     if (idx !== -1) {
       this.seekToNoteIndex(idx);
     }
+  }
+
+  public jumpToNote(noteId: string): boolean {
+    const idx = this._activeNotes.findIndex((n) => n.id === noteId);
+    if (idx === -1) {
+      return false;
+    }
+    this._currentIndex = idx;
+    this._accumulatedHoldSec = 0;
+    this._lastInTuneAudioTimeSec = null;
+    this._isComplete = false;
+    this._clearReattack();
+    return true;
   }
 
   // --- Pitch Processing ---
@@ -381,8 +415,8 @@ export class WaitForMeEvaluator {
       }
 
       // Reached the end of active notes
-      if (this._loopRange !== null) {
-        // Wrap back to the first note of startMeasure
+      if (this._noteLoop !== null || this._loopRange !== null) {
+        // Wrap back to the first note of loop
         this._currentIndex = 0;
         const nextNote = this._activeNotes[0] ?? null;
         this._armReattack(completedNote, nextNote, lockedRms);
@@ -528,17 +562,26 @@ export class WaitForMeEvaluator {
 
   private _filterNotesByLoop(
     notes: readonly PlayableNote[],
+    noteLoop: NoteLoopRange | null,
     loopRange: MeasureLoopRange | null,
   ): readonly PlayableNote[] {
-    if (!loopRange) {
-      return notes;
+    if (noteLoop) {
+      const startIdx = notes.findIndex((n) => n.id === noteLoop.startNoteId);
+      const endIdx = notes.findIndex((n) => n.id === noteLoop.endNoteId);
+      if (startIdx !== -1 && endIdx !== -1) {
+        const [minIdx, maxIdx] = startIdx <= endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+        return Object.freeze(notes.slice(minIdx, maxIdx + 1));
+      }
     }
-    return Object.freeze(
-      notes.filter(
-        (note) =>
-          note.measureNumber >= loopRange.startMeasure &&
-          note.measureNumber <= loopRange.endMeasure,
-      ),
-    );
+    if (loopRange) {
+      return Object.freeze(
+        notes.filter(
+          (note) =>
+            note.measureNumber >= loopRange.startMeasure &&
+            note.measureNumber <= loopRange.endMeasure,
+        ),
+      );
+    }
+    return notes;
   }
 }

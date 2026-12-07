@@ -1,6 +1,6 @@
 # Todo: note loop
 - [x] T1 types + noteLoopReducer
-- [ ] T2 evaluator note-slice + jumpToNote
+- [x] T2 evaluator note-slice + jumpToNote
 - [ ] T3 controller + App state + hard-bars mapping
 - [ ] T4 hit test + gesture hook
 - [ ] T5 ScoreViewport rendering (ring, band, markers, touch CSS)
