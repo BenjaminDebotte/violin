@@ -251,11 +251,7 @@ export class WaitForMeEvaluator {
     if (idx === -1) {
       return false;
     }
-    this._currentIndex = idx;
-    this._accumulatedHoldSec = 0;
-    this._lastInTuneAudioTimeSec = null;
-    this._isComplete = false;
-    this._clearReattack();
+    this.seekToNoteIndex(idx);
     return true;
   }
 
