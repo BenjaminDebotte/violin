@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import App from '../../src/App';
 import { resetInMemoryScoreStore } from '../../src/modules/score-engine/scoreStore';
 
@@ -265,11 +265,111 @@ describe('App integration: mobile-first Songs / Play / Tune / Settings', () => {
   });
 
   // 8. Note loop gesture flow --------------------------------------------------------
-  it('does not render the legacy bar loop button and allows note loop interaction', () => {
+  it('does not render the legacy bar loop button in the play screen', () => {
     render(<App />);
 
     // Bar loop button is replaced by gesture-driven note loop
     expect(screen.queryByRole('button', { name: 'Loop bars' })).not.toBeInTheDocument();
+  });
+
+  it('supports gesture note loop flow: tap jump, 2s hold arm, outside cancel, tap end loop, hold clear', async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-note-id="p0-m1-n0"]')).not.toBeNull();
+    });
+
+    vi.useFakeTimers();
+    try {
+      const container = document.getElementById('osmd-score-container');
+      expect(container).not.toBeNull();
+      if (!container) return;
+
+      const mockNoteRect = (noteId: string, x: number, y: number) => {
+        const el = container.querySelector(`[data-note-id="${noteId}"]`);
+        if (el) {
+          const rectFn = () =>
+            ({
+              left: x,
+              top: y,
+              right: x + 10,
+              bottom: y + 10,
+              width: 10,
+              height: 10,
+              x,
+              y,
+              toJSON: () => ({}),
+            }) as DOMRect;
+          el.getBoundingClientRect = rectFn;
+          const head = el.querySelector('.vf-notehead');
+          if (head) {
+            head.getBoundingClientRect = rectFn;
+          }
+        }
+      };
+
+      // Notes in bar 1: p0-m1-n0 (D4), p0-m1-n2 (A4)
+      mockNoteRect('p0-m1-n0', 100, 100);
+      mockNoteRect('p0-m1-n2', 200, 100);
+
+      const viewport = screen.getByTestId('score-scroll-viewport');
+
+      const tapNote = (x: number, y: number) => {
+        act(() => {
+          viewport.dispatchEvent(
+            new PointerEvent('pointerdown', { pointerId: 1, clientX: x + 5, clientY: y + 5, button: 0 }),
+          );
+          viewport.dispatchEvent(
+            new PointerEvent('pointerup', { pointerId: 1, clientX: x + 5, clientY: y + 5, button: 0 }),
+          );
+        });
+      };
+
+      const holdNote = (x: number, y: number) => {
+        act(() => {
+          viewport.dispatchEvent(
+            new PointerEvent('pointerdown', { pointerId: 1, clientX: x + 5, clientY: y + 5, button: 0 }),
+          );
+          vi.advanceTimersByTime(2000);
+          viewport.dispatchEvent(
+            new PointerEvent('pointerup', { pointerId: 1, clientX: x + 5, clientY: y + 5, button: 0 }),
+          );
+        });
+      };
+
+      // Initial cursor is D4
+      expect(screen.getByRole('button', { name: 'Hear D4' })).toBeInTheDocument();
+
+      // 1. Tap -> jump to A4
+      tapNote(200, 100);
+      expect(screen.getByRole('button', { name: 'Hear A4' })).toBeInTheDocument();
+
+      // 2. 2 s hold -> armed banner
+      holdNote(100, 100);
+      expect(screen.getByText('Loop start set. Tap the end note.')).toBeInTheDocument();
+
+      // 3. Outside tap cancels armed
+      act(() => {
+        screen.getByRole('button', { name: 'Close practice' }).dispatchEvent(
+          new PointerEvent('pointerdown', { bubbles: true }),
+        );
+      });
+      expect(screen.queryByText('Loop start set. Tap the end note.')).not.toBeInTheDocument();
+
+      // 4. Re-arm with hold, then tap end -> loop set + pass badge
+      holdNote(100, 100);
+      expect(screen.getByText('Loop start set. Tap the end note.')).toBeInTheDocument();
+      tapNote(200, 100);
+      expect(screen.queryByText('Loop start set. Tap the end note.')).not.toBeInTheDocument();
+      expect(screen.getByText('Pass 1')).toBeInTheDocument();
+
+      // 5. Hold any note while looping -> loop cleared and cursor jumps to held note
+      holdNote(200, 100);
+      expect(screen.queryByText('Pass 1')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Hear A4' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // 9. Result sheet at the end of a piece ---------------------------------------------

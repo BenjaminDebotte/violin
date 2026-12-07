@@ -143,3 +143,17 @@ OpenSheetMusicDisplay.prototype.render = function () {
     }
   }
 };
+
+if (typeof globalThis.PointerEvent === 'undefined') {
+  class MockPointerEvent extends MouseEvent {
+    pointerId: number;
+    pointerType: string;
+    constructor(type: string, params: PointerEventInit = {}) {
+      super(type, params);
+      this.pointerId = params.pointerId ?? 0;
+      this.pointerType = params.pointerType ?? 'mouse';
+    }
+  }
+  // @ts-expect-error mock PointerEvent in jsdom
+  globalThis.PointerEvent = MockPointerEvent;
+}

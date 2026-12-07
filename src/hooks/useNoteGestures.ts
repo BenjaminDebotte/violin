@@ -76,7 +76,7 @@ export function useNoteGestures({
   const handlePointerDown = useCallback((e: PointerEvent) => {
     const opts = optionsRef.current;
     if (!opts.enabled) return;
-    if (e.button !== 0) return;
+    if ((e.button ?? 0) !== 0) return;
 
     clearTimers();
 
