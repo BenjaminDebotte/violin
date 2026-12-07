@@ -19,7 +19,6 @@ import {
   type PlayableNote,
   type PracticeMode,
   type IntonationStrictness,
-  type MeasureLoopRange,
   type MixerSettings,
   type PracticeSessionSummary,
   DEFAULT_MIXER_SETTINGS,
@@ -127,7 +126,6 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
   const [selectedMicDeviceId, setSelectedMicDeviceId] = useState<string | null>(null);
   const [tempoScale, setTempoScale] = useState<number>(1.0);
   const [countInBars, setCountInBars] = useState<1 | 2>(1);
-  const [loopRange, setLoopRange] = useState<MeasureLoopRange | null>(null);
   const [mixer, setMixer] = useState<MixerSettings>(DEFAULT_MIXER_SETTINGS);
   const toleranceCents = getToleranceCents({ strictness, customToleranceCents });
 
@@ -207,7 +205,6 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
         strictness,
         customToleranceCents,
         countInBars,
-        loopRange,
         noteLoop: noteLoopState.range,
       },
       onStateChange: setControllerState,
@@ -238,7 +235,6 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
   useEffect(() => controllerRef.current?.setToleranceCents(toleranceCents), [toleranceCents]);
   useEffect(() => controllerRef.current?.setReferenceA4Hz(referenceA4Hz), [referenceA4Hz]);
   useEffect(() => controllerRef.current?.setTempoScale(tempoScale), [tempoScale]);
-  useEffect(() => controllerRef.current?.setLoopRange(loopRange), [loopRange]);
   useEffect(() => controllerRef.current?.setNoteLoop(noteLoopState.range), [noteLoopState.range]);
   useEffect(() => controllerRef.current?.beatScheduler.setCountInBars(countInBars), [countInBars]);
   useEffect(() => () => controllerRef.current?.dispose(), []);
@@ -316,7 +312,6 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
   const handlePlayScore = (score: StoredScore) => {
     controllerRef.current?.stop();
     setCurrentScore(score);
-    setLoopRange(null);
     setNoteLoopState(INITIAL_NOTE_LOOP_STATE);
     controllerRef.current?.setNoteLoop(null);
     setResult(null);
@@ -370,24 +365,63 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
     setPracticeMode(mode);
   };
 
+  const handleNoteTap = (noteId: string) => {
+    if (practiceMode !== 'wait-for-me') return;
+    const nextState = noteLoopReducer(noteLoopState, { type: 'tap', noteId }, soloNoteIds);
+    setNoteLoopState(nextState);
+    if (nextState.cursorJumpNoteId) {
+      controllerRef.current?.jumpToNote(nextState.cursorJumpNoteId);
+    }
+  };
+
+  const handleNoteHold = (noteId: string) => {
+    if (practiceMode !== 'wait-for-me') return;
+    const nextState = noteLoopReducer(noteLoopState, { type: 'hold', noteId }, soloNoteIds);
+    setNoteLoopState(nextState);
+    if (nextState.cursorJumpNoteId) {
+      controllerRef.current?.jumpToNote(nextState.cursorJumpNoteId);
+    }
+  };
+
+  const handleEmptyScoreTap = () => {
+    if (practiceMode !== 'wait-for-me') return;
+    const nextState = noteLoopReducer(noteLoopState, { type: 'emptyScoreTap' }, soloNoteIds);
+    setNoteLoopState(nextState);
+  };
+
+  const handleOutsideTap = () => {
+    if (practiceMode !== 'wait-for-me') return;
+    const nextState = noteLoopReducer(noteLoopState, { type: 'outsideTap' }, soloNoteIds);
+    setNoteLoopState(nextState);
+  };
+
   // --- Play screen copy -------------------------------------------------------
-  const barsText = (range: MeasureLoopRange | null) =>
-    range
-      ? range.startMeasure === range.endMeasure
-        ? `Bar ${range.startMeasure}`
-        : `Bars ${range.startMeasure} to ${range.endMeasure}`
-      : `${totalMeasures} ${totalMeasures === 1 ? 'bar' : 'bars'}`;
+  const barsText = () => {
+    if (noteLoopState.range) {
+      const startNote = timeline.soloNotes.find((n) => n.id === noteLoopState.range?.startNoteId);
+      const endNote = timeline.soloNotes.find((n) => n.id === noteLoopState.range?.endNoteId);
+      const startBar = startNote?.measureNumber ?? 1;
+      const endBar = endNote?.measureNumber ?? totalMeasures;
+      return startBar === endBar ? `Bar ${startBar}` : `Bars ${startBar} to ${endBar}`;
+    }
+    return `${totalMeasures} ${totalMeasures === 1 ? 'bar' : 'bars'}`;
+  };
   const playTitle = currentScore.title;
-  const playSubtitle = barsText(loopRange);
-  const idleHint = loopRange
+  const playSubtitle = barsText();
+  const idleHint = noteLoopState.range
     ? 'The passage repeats until you stop. Slow it down in options if it helps.'
     : practiceMode === 'wait-for-me'
       ? 'Tap Start, then play. The music waits for each note.'
       : 'Tap Start for a count-in. The piano keeps going, so keep playing.';
   const barsInPlay = (() => {
-    const first = loopRange?.startMeasure ?? 1;
-    const last = loopRange?.endMeasure ?? Math.max(totalMeasures, 1);
-    return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+    if (noteLoopState.range) {
+      const startNote = timeline.soloNotes.find((n) => n.id === noteLoopState.range?.startNoteId);
+      const endNote = timeline.soloNotes.find((n) => n.id === noteLoopState.range?.endNoteId);
+      const first = startNote?.measureNumber ?? 1;
+      const last = endNote?.measureNumber ?? totalMeasures;
+      return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+    }
+    return Array.from({ length: totalMeasures }, (_, i) => i + 1);
   })();
 
   // Notes of the bar being played, for the fingering hint's faint context
@@ -454,8 +488,13 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
             onPracticeModeChange={handlePracticeModeChange}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
-            loopRange={loopRange}
-            onLoopRangeChange={setLoopRange}
+            barsInPlay={barsInPlay}
+            soloNotes={timeline.soloNotes}
+            noteLoopState={noteLoopState}
+            onNoteTap={handleNoteTap}
+            onEmptyScoreTap={handleEmptyScoreTap}
+            onNoteHold={handleNoteHold}
+            onOutsideTap={handleOutsideTap}
             onStartPractice={handleStartPractice}
             onPausePractice={handlePausePractice}
             onResumePractice={handleResumePractice}

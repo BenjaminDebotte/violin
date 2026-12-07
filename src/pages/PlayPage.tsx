@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { ChevronLeft, Play, Pause, Square, SlidersHorizontal, Repeat, FileText, AlignJustify } from 'lucide-react';
 import { type StoredScore } from '../modules/score-engine/scoreStore';
 import { ScoreViewport } from '../components/ScoreViewport';
@@ -9,11 +9,12 @@ import type { MicSessionManager } from '../modules/pitch-detection/micSessionMan
 import { Segmented, Sheet } from '../components/ui';
 import { useNoteName } from '../modules/notation/NotationContext';
 import type { PracticeControllerState } from '../modules/practice-coach/practiceController';
+import type { NoteLoopState } from '../modules/practice-coach/noteLoop';
 import type {
   IntonationStrictness,
-  MeasureLoopRange,
   MixerSettings,
   PitchSample,
+  PlayableNote,
   PracticeMode,
 } from '../types/music';
 
@@ -28,8 +29,6 @@ export interface PlayPageProps {
   readonly onPracticeModeChange: (mode: PracticeMode) => void;
   readonly viewMode: 'page' | 'ribbon';
   readonly onViewModeChange: (mode: 'page' | 'ribbon') => void;
-  readonly loopRange: MeasureLoopRange | null;
-  readonly onLoopRangeChange: (range: MeasureLoopRange | null) => void;
   readonly onStartPractice: () => void;
   readonly onPausePractice: () => void;
   readonly onResumePractice: () => void;
@@ -51,6 +50,13 @@ export interface PlayPageProps {
   readonly livePitch: PitchSample | null;
   readonly barMidis?: readonly number[];
   readonly noteLabels?: Readonly<Record<string, string>>;
+  readonly barsInPlay?: readonly number[];
+  readonly soloNotes?: readonly PlayableNote[];
+  readonly noteLoopState?: NoteLoopState;
+  readonly onNoteTap?: (noteId: string) => void;
+  readonly onEmptyScoreTap?: () => void;
+  readonly onNoteHold?: (noteId: string) => void;
+  readonly onOutsideTap?: () => void;
   /** Lets the play screen show that the microphone is live and how loud it hears you. */
   readonly micManager?: MicSessionManager;
   readonly onRetryMic?: () => void;
@@ -76,21 +82,45 @@ export function PlayPage(props: PlayPageProps) {
     onPracticeModeChange,
     viewMode,
     onViewModeChange,
-    loopRange,
-    onLoopRangeChange,
     onStartPractice,
     onPausePractice,
     onResumePractice,
     onStopPractice,
     onClose,
     tempoScale,
+    noteLoopState,
+    onNoteTap,
+    onEmptyScoreTap,
+    onNoteHold,
+    onOutsideTap,
+    soloNotes,
+    barsInPlay,
   } = props;
   const noteName = useNoteName();
-  const [openSheet, setOpenSheet] = useState<'options' | 'loop' | null>(null);
+  const [openSheet, setOpenSheet] = useState<'options' | null>(null);
+  const scoreCardRef = useRef<HTMLElement>(null);
 
-  const firstBar = loopRange?.startMeasure ?? 1;
-  const lastBar = loopRange?.endMeasure ?? Math.max(totalMeasures, 1);
-  const bars = Array.from({ length: lastBar - firstBar + 1 }, (_, i) => firstBar + i);
+  // Outside tap to cancel armed loop state
+  useEffect(() => {
+    if (noteLoopState?.status !== 'armed' || !onOutsideTap) return;
+
+    const handleDocPointerDown = (e: PointerEvent) => {
+      const scoreCard = scoreCardRef.current;
+      if (scoreCard && scoreCard.contains(e.target as Node)) {
+        return;
+      }
+      onOutsideTap();
+    };
+
+    document.addEventListener('pointerdown', handleDocPointerDown, { capture: true });
+    return () => {
+      document.removeEventListener('pointerdown', handleDocPointerDown, { capture: true });
+    };
+  }, [noteLoopState?.status, onOutsideTap]);
+
+  const bars = barsInPlay ?? Array.from({ length: totalMeasures }, (_, i) => i + 1);
+  const firstBar = bars[0] ?? 1;
+  const lastBar = bars[bars.length - 1] ?? Math.max(totalMeasures, 1);
   const current = controllerState.currentMeasureNumber;
   const hasStarted = controllerState.isRunning;
 
@@ -116,27 +146,20 @@ export function PlayPage(props: PlayPageProps) {
             {subtitle}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setOpenSheet('loop')}
-          aria-label="Loop bars"
-          aria-haspopup="dialog"
-          className="min-h-11 px-3 rounded-full inline-flex items-center gap-1.5 text-[14px] font-bold cursor-pointer shrink-0"
-          style={{
-            backgroundColor: loopRange ? 'var(--rosin-soft)' : 'var(--plate)',
-            color: loopRange ? 'var(--ink)' : 'var(--ink-2)',
-            border: '1px solid var(--rule)',
-          }}
-        >
-          <Repeat className="w-4 h-4" />
-          <span className="tabular">
-            {loopRange
-              ? loopRange.startMeasure === loopRange.endMeasure
-                ? `Bar ${loopRange.startMeasure}`
-                : `${loopRange.startMeasure}–${loopRange.endMeasure}`
-              : 'Loop'}
-          </span>
-        </button>
+        {controllerState.noteLoop && (
+          <div
+            className="min-h-8 px-2.5 rounded-full inline-flex items-center gap-1 text-[13px] font-bold tabular shrink-0"
+            style={{
+              backgroundColor: 'var(--rosin-soft)',
+              color: 'var(--ink)',
+              border: '1px solid var(--rule)',
+            }}
+            aria-label={`Loop pass ${controllerState.loopCount + 1}`}
+          >
+            <Repeat className="w-3.5 h-3.5" />
+            <span>Pass {controllerState.loopCount + 1}</span>
+          </div>
+        )}
       </header>
 
       <div className="play-layout flex-1 min-h-0">
@@ -161,10 +184,25 @@ export function PlayPage(props: PlayPageProps) {
 
         {/* Score plate */}
         <section
+          ref={scoreCardRef}
           aria-label="Score"
           className="play-score relative rounded-[22px] overflow-hidden flex flex-col min-h-0"
           style={{ backgroundColor: 'var(--plate)', boxShadow: '0 1px 0 var(--rule), 0 8px 24px rgb(34 29 25 / 0.06)' }}
         >
+          {noteLoopState?.status === 'armed' && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute top-2 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-full text-[13px] font-bold shadow-md flex items-center gap-1.5 pointer-events-none"
+              style={{
+                backgroundColor: 'var(--rosin)',
+                color: 'var(--ink)',
+                border: '1px solid var(--rosin-deep)',
+              }}
+            >
+              Loop start set. Tap the end note.
+            </div>
+          )}
           <div className="absolute left-2 top-2 z-10">
             <MicPill
               isRunning={controllerState.isRunning}
@@ -203,6 +241,13 @@ export function PlayPage(props: PlayPageProps) {
               activeNoteId={controllerState.activeNote?.id ?? null}
               zoom={viewMode === 'ribbon' ? 1.1 : 1}
               noteLabels={props.noteLabels}
+              onNoteTap={onNoteTap}
+              onEmptyScoreTap={onEmptyScoreTap}
+              onNoteHold={onNoteHold}
+              loopSpan={noteLoopState?.range}
+              armedNoteId={noteLoopState?.armedNoteId}
+              soloNotes={soloNotes}
+              gesturesEnabled={practiceMode === 'wait-for-me'}
             />
           </div>
         </section>
@@ -331,85 +376,6 @@ export function PlayPage(props: PlayPageProps) {
           </div>
         </Sheet>
       )}
-
-      {openSheet === 'loop' && (
-        <LoopSheet
-          totalMeasures={totalMeasures}
-          loopRange={loopRange}
-          onLoopRangeChange={onLoopRangeChange}
-          onClose={() => setOpenSheet(null)}
-        />
-      )}
     </div>
-  );
-}
-
-function LoopSheet({
-  totalMeasures,
-  loopRange,
-  onLoopRangeChange,
-  onClose,
-}: {
-  readonly totalMeasures: number;
-  readonly loopRange: MeasureLoopRange | null;
-  readonly onLoopRangeChange: (range: MeasureLoopRange | null) => void;
-  readonly onClose: () => void;
-}) {
-  const measures = Array.from({ length: Math.max(totalMeasures, 1) }, (_, i) => i + 1);
-  const start = loopRange?.startMeasure ?? 1;
-  const end = loopRange?.endMeasure ?? Math.max(totalMeasures, 1);
-
-  const setStart = (val: number) =>
-    onLoopRangeChange(val > end ? { startMeasure: val, endMeasure: val } : { startMeasure: val, endMeasure: end });
-  const setEnd = (val: number) =>
-    onLoopRangeChange(val < start ? { startMeasure: val, endMeasure: val } : { startMeasure: start, endMeasure: val });
-
-  const selectClass = 'w-full min-h-12 px-3 rounded-2xl text-[17px] font-bold tabular cursor-pointer';
-  const selectStyle = { backgroundColor: 'var(--plate-2)', border: '1px solid var(--rule)', color: 'var(--ink)' };
-
-  return (
-    <Sheet label="Loop bars" title="Loop a few bars" onClose={onClose} closeLabel="Close loop settings">
-      <p className="text-[15px] mb-4" style={{ color: 'var(--ink-2)' }}>
-        The passage repeats until you stop. Short loops of one or two bars work best.
-      </p>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="space-y-1.5">
-          <span className="text-[14px] font-semibold" style={{ color: 'var(--ink-2)' }}>From bar</span>
-          <select value={start} onChange={(e) => setStart(Number(e.target.value))} className={selectClass} style={selectStyle}>
-            {measures.map((m) => (
-              <option key={`s-${m}`} value={m}>{m}</option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1.5">
-          <span className="text-[14px] font-semibold" style={{ color: 'var(--ink-2)' }}>To bar</span>
-          <select value={end} onChange={(e) => setEnd(Number(e.target.value))} className={selectClass} style={selectStyle}>
-            {measures.map((m) => (
-              <option key={`e-${m}`} value={m}>{m}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="mt-5 flex gap-3">
-        {loopRange && (
-          <button
-            type="button"
-            onClick={() => onLoopRangeChange(null)}
-            className="flex-1 min-h-12 rounded-full text-[16px] font-bold cursor-pointer"
-            style={{ backgroundColor: 'var(--plate-2)', border: '1px solid var(--rule)' }}
-          >
-            Clear loop
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex-1 min-h-12 rounded-full text-[16px] font-extrabold cursor-pointer"
-          style={{ backgroundColor: 'var(--ebony)', color: 'var(--bone)' }}
-        >
-          Done
-        </button>
-      </div>
-    </Sheet>
   );
 }

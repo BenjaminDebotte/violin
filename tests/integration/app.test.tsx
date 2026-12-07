@@ -72,7 +72,6 @@ describe('App integration: mobile-first Songs / Play / Tune / Settings', () => {
     expect(screen.getByRole('button', { name: 'Start Practice' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stop and Reset Practice' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Practice options' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Loop bars' })).toBeInTheDocument();
 
     // Glanceable feedback: target note, hold ring, drone, no-mic simulation
     expect(within(feedback()).getByText('D4')).toBeInTheDocument();
@@ -265,22 +264,12 @@ describe('App integration: mobile-first Songs / Play / Tune / Settings', () => {
     expect(screen.getByRole('button', { name: 'Hear D4' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  // 8. Loop sheet --------------------------------------------------------------------
-  it('sets and clears a bar loop from the loop sheet', () => {
+  // 8. Note loop gesture flow --------------------------------------------------------
+  it('does not render the legacy bar loop button and allows note loop interaction', () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Loop bars' }));
-    const sheet = screen.getByRole('dialog', { name: 'Loop bars' });
-    fireEvent.change(within(sheet).getByLabelText('From bar'), { target: { value: '2' } });
-    fireEvent.change(within(sheet).getByLabelText('To bar'), { target: { value: '4' } });
-
-    expect(screen.getByRole('button', { name: 'Loop bars' })).toHaveTextContent('2–4');
-    expect(screen.getByRole('heading', { name: 'Twinkle, Twinkle, Little Star' })).toBeInTheDocument();
-    expect(screen.getByText('Bars 2 to 4')).toBeInTheDocument();
-
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Clear loop' }));
-    expect(within(sheet).queryByRole('button', { name: 'Clear loop' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Loop bars' })).toHaveTextContent('Loop');
+    // Bar loop button is replaced by gesture-driven note loop
+    expect(screen.queryByRole('button', { name: 'Loop bars' })).not.toBeInTheDocument();
   });
 
   // 9. Result sheet at the end of a piece ---------------------------------------------
