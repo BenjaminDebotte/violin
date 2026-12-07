@@ -7,6 +7,7 @@ import {
   type NoteEvaluationResult,
   type PracticeSessionSummary,
   type MeasureLoopRange,
+  type NoteLoopRange,
   type PracticeSettings,
   DEFAULT_PRACTICE_SETTINGS,
   getToleranceCents,
@@ -53,6 +54,8 @@ export interface PracticeControllerState {
   readonly sessionSummary: PracticeSessionSummary | null;
   readonly isDronePlaying: boolean;
   readonly loopCount: number;
+  readonly loopRange: MeasureLoopRange | null;
+  readonly noteLoop: NoteLoopRange | null;
   readonly countInBeat: {
     readonly bar: number;
     readonly beat: number;
@@ -104,6 +107,7 @@ export class PracticeController {
   private _referenceA4Hz: number;
   private _toleranceCents: number;
   private _loopRange: MeasureLoopRange | null;
+  private _noteLoop: NoteLoopRange | null = null;
   private _countInBars: 0 | 1 | 2;
   private _holdDurationSec: number;
 
@@ -152,6 +156,7 @@ export class PracticeController {
     this._referenceA4Hz =
       s.referenceA4Hz ?? DEFAULT_PRACTICE_SETTINGS.referenceA4Hz;
     this._loopRange = s.loopRange ?? DEFAULT_PRACTICE_SETTINGS.loopRange;
+    this._noteLoop = s.noteLoop ?? DEFAULT_PRACTICE_SETTINGS.noteLoop ?? null;
     this._countInBars = (s.countInBars ??
       DEFAULT_PRACTICE_SETTINGS.countInBars) as 0 | 1 | 2;
     this._holdDurationSec = options.holdDurationSec ?? 0.15;
@@ -170,6 +175,7 @@ export class PracticeController {
       toleranceCents: this._toleranceCents,
       referenceA4Hz: this._referenceA4Hz,
       loopRange: this._loopRange,
+      noteLoop: this._noteLoop,
     });
 
     this._playAlongEvaluator = new PlayAlongEvaluator({
@@ -244,6 +250,10 @@ export class PracticeController {
     return this._loopRange;
   }
 
+  public get noteLoop(): NoteLoopRange | null {
+    return this._noteLoop;
+  }
+
   public get waitForMeEvaluator(): WaitForMeEvaluator {
     return this._waitForMeEvaluator;
   }
@@ -271,6 +281,8 @@ export class PracticeController {
       sessionSummary: this._sessionSummary,
       isDronePlaying: this._isDronePlaying,
       loopCount: this._loopCount,
+      loopRange: this._loopRange,
+      noteLoop: this._noteLoop,
       countInBeat: this._countInBeat,
       hint: this._hint,
       micError: this._micError,
@@ -600,6 +612,39 @@ export class PracticeController {
       this._resetCursorToStart();
     }
     this._emitState();
+  }
+
+  public setNoteLoop(noteLoop: NoteLoopRange | null): void {
+    this._noteLoop = noteLoop;
+    this._resetHint();
+    this._waitForMeEvaluator.setNoteLoop(noteLoop);
+    this._resetCursorToStart();
+    this._emitState();
+  }
+
+  public jumpToNote(noteId: string): boolean {
+    if (this._mode !== 'wait-for-me') {
+      return false;
+    }
+    this._resetHint();
+    const jumped = this._waitForMeEvaluator.jumpToNote(noteId);
+    if (!jumped) {
+      return false;
+    }
+    this._activeNote = this._waitForMeEvaluator.currentNote;
+    this._cursorStepIndex = this._activeNote?.cursorStepIndex ?? 0;
+    this._currentMeasureNumber = this._activeNote?.measureNumber ?? 1;
+    this._holdProgress = 0;
+
+    if (this._isDronePlaying && this._activeNote?.pitch?.midiNumber != null) {
+      this._audioEngine.startDrone(
+        this._activeNote.pitch.midiNumber,
+        this._referenceA4Hz,
+      );
+    }
+
+    this._emitState();
+    return true;
   }
 
   public setHintsEnabled(enabled: boolean): void {

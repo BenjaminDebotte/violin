@@ -112,6 +112,7 @@ export interface PracticeSettings {
   readonly customToleranceCents: number;
   readonly countInBars: 0 | 1 | 2;
   readonly loopRange: MeasureLoopRange | null;
+  readonly noteLoop?: NoteLoopRange | null;
   readonly selectedMicDeviceId: string | null;
   readonly viewMode: 'page' | 'ribbon';
   readonly mixer: MixerSettings;
@@ -135,6 +136,7 @@ export const DEFAULT_PRACTICE_SETTINGS: PracticeSettings = Object.freeze({
   customToleranceCents: 15,
   countInBars: 1,
   loopRange: null,
+  noteLoop: null,
   selectedMicDeviceId: null,
   viewMode: 'page',
   mixer: DEFAULT_MIXER_SETTINGS,

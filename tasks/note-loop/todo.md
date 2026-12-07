@@ -1,7 +1,7 @@
 # Todo: note loop
 - [x] T1 types + noteLoopReducer
 - [x] T2 evaluator note-slice + jumpToNote
-- [ ] T3 controller + App state + hard-bars mapping
+- [x] T3 controller + App state + hard-bars mapping
 - [ ] T4 hit test + gesture hook
 - [ ] T5 ScoreViewport rendering (ring, band, markers, touch CSS)
 - [ ] T6 PlayPage wiring, banner, outside-tap cancel, remove Loop button + TopBar

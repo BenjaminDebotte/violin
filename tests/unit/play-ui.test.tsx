@@ -34,6 +34,8 @@ const running = (overrides: Partial<PracticeControllerState> = {}): PracticeCont
   sessionSummary: null,
   isDronePlaying: false,
   loopCount: 0,
+  loopRange: null,
+  noteLoop: null,
   countInBeat: null,
   hint: null,
   micError: null,

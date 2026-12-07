@@ -1,0 +1,195 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { ScoreTimeline, PlayableNote, PitchSample } from '../../src/types/music';
+import { PracticeController } from '../../src/modules/practice-coach/practiceController';
+import { AudioPlaybackEngine } from '../../src/modules/audio-playback/audioEngine';
+
+function createMockAudioContext(currentTime = 0): AudioContext {
+  return {
+    currentTime,
+    state: 'running',
+    destination: {},
+    sampleRate: 44100,
+    createGain: vi.fn(() => ({
+      gain: { value: 1, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    })),
+    createOscillator: vi.fn(() => ({
+      frequency: { value: 440, setValueAtTime: vi.fn() },
+      type: 'sine',
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    })),
+    resume: vi.fn(async () => {}),
+    close: vi.fn(async () => {}),
+  } as unknown as AudioContext;
+}
+
+function createSoloNote(
+  id: string,
+  measureNumber: number,
+  midiNumber: number,
+  freq440: number,
+  cursorStepIndex: number,
+): PlayableNote {
+  return {
+    id,
+    measureNumber,
+    partIndex: 0,
+    isSolo: true,
+    pitch: {
+      step: 'A',
+      alter: 0,
+      octave: 4,
+      midiNumber,
+      label: `N-${midiNumber}`,
+      frequencyHz440: freq440,
+    },
+    startBeat: (measureNumber - 1) * 4,
+    durationBeats: 1,
+    startTimeMs: (measureNumber - 1) * 2000,
+    durationMs: 500,
+    cursorStepIndex,
+    tiedNoteIds: [],
+  };
+}
+
+function createTimeline(): ScoreTimeline {
+  return {
+    scoreId: 'test-score',
+    title: 'Test Score',
+    initialTempoBpm: 120,
+    measures: [
+      { measureNumber: 1, startBeat: 0, durationBeats: 4, tempoBpm: 120, timeSignature: { beats: 4, beatType: 4 } },
+      { measureNumber: 2, startBeat: 4, durationBeats: 4, tempoBpm: 120, timeSignature: { beats: 4, beatType: 4 } },
+      { measureNumber: 3, startBeat: 8, durationBeats: 4, tempoBpm: 120, timeSignature: { beats: 4, beatType: 4 } },
+    ],
+    soloNotes: [
+      createSoloNote('n1', 1, 69, 440.0, 1),
+      createSoloNote('n2', 1, 71, 493.88, 2),
+      createSoloNote('n3', 2, 72, 523.25, 3),
+      createSoloNote('n4', 3, 74, 587.33, 4),
+    ],
+    accompanimentNotes: [],
+    totalDurationMs: 6000,
+    totalBeats: 12,
+  };
+}
+
+function createSample(frequencyHz: number, audioTimeSec: number): PitchSample {
+  return {
+    frequencyHz,
+    audioTimeSec,
+    clarity: 0.95,
+    rms: 0.1,
+  };
+}
+
+describe('PracticeController noteLoop and jumpToNote', () => {
+  let mockCtx: AudioContext;
+  let audioEngine: AudioPlaybackEngine;
+  let timeline: ScoreTimeline;
+
+  beforeEach(() => {
+    mockCtx = createMockAudioContext();
+    audioEngine = new AudioPlaybackEngine({
+      audioContext: mockCtx,
+      soundfontEnabled: false,
+    });
+    timeline = createTimeline();
+  });
+
+  it('sets noteLoop and repositions activeNote and cursorStepIndex to loop start', () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+    });
+
+    expect(controller.activeNote?.id).toBe('n1');
+
+    controller.setNoteLoop({ startNoteId: 'n2', endNoteId: 'n3' });
+    expect(controller.noteLoop).toEqual({ startNoteId: 'n2', endNoteId: 'n3' });
+    expect(controller.activeNote?.id).toBe('n2');
+    expect(controller.cursorStepIndex).toBe(2);
+
+    controller.dispose();
+  });
+
+  it('jumps to a note via jumpToNote in Wait-for-Me mode', () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+    });
+
+    const success = controller.jumpToNote('n3');
+    expect(success).toBe(true);
+    expect(controller.activeNote?.id).toBe('n3');
+    expect(controller.cursorStepIndex).toBe(3);
+    expect(controller.currentMeasureNumber).toBe(2);
+
+    controller.dispose();
+  });
+
+  it('rejects jumpToNote in Play-Along mode', () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'play-along' },
+    });
+
+    const success = controller.jumpToNote('n3');
+    expect(success).toBe(false);
+
+    controller.dispose();
+  });
+
+  it('increments loopCount when noteLoop wraps in Wait-for-Me', async () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+      holdDurationSec: 0.15,
+    });
+
+    controller.setNoteLoop({ startNoteId: 'n1', endNoteId: 'n2' });
+    await controller.start();
+
+    expect(controller.loopCount).toBe(0);
+
+    // Complete n1
+    controller.handlePitchSample(createSample(440.0, 1.0));
+    controller.handlePitchSample(createSample(440.0, 1.16));
+    expect(controller.activeNote?.id).toBe('n2');
+    expect(controller.loopCount).toBe(0);
+
+    // Complete n2 -> wraps to n1
+    controller.handlePitchSample(createSample(493.88, 2.0));
+    controller.handlePitchSample(createSample(493.88, 2.16));
+    expect(controller.activeNote?.id).toBe('n1');
+    expect(controller.loopCount).toBe(1);
+
+    controller.stop();
+    controller.dispose();
+  });
+
+  it('clears noteLoop with setNoteLoop(null)', () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+    });
+
+    controller.setNoteLoop({ startNoteId: 'n2', endNoteId: 'n3' });
+    expect(controller.activeNote?.id).toBe('n2');
+
+    controller.setNoteLoop(null);
+    expect(controller.noteLoop).toBeNull();
+    expect(controller.activeNote?.id).toBe('n1');
+
+    controller.dispose();
+  });
+});

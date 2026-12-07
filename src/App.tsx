@@ -50,6 +50,11 @@ export function buildNoteLabels(
   return labels;
 }
 import {
+  noteLoopReducer,
+  INITIAL_NOTE_LOOP_STATE,
+  type NoteLoopState,
+} from './modules/practice-coach/noteLoop';
+import {
   buildSessionResult,
   loopRangeFor,
   type LockEvent,
@@ -149,6 +154,12 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
   }, [currentScore.xmlContent]);
   const totalMeasures = timeline.measures.length;
 
+  const soloNoteIds = useMemo(
+    () => timeline.soloNotes.filter((n) => n.pitch !== null).map((n) => n.id),
+    [timeline],
+  );
+  const [noteLoopState, setNoteLoopState] = useState<NoteLoopState>(INITIAL_NOTE_LOOP_STATE);
+
   // --- Practice controller ---------------------------------------------------
   const [controllerState, setControllerState] = useState<PracticeControllerState>({
     mode: practiceMode,
@@ -162,6 +173,8 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
     sessionSummary: null,
     isDronePlaying: false,
     loopCount: 0,
+    loopRange: null,
+    noteLoop: null,
     countInBeat: null,
     hint: null,
     micError: null,
@@ -195,6 +208,7 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
         customToleranceCents,
         countInBars,
         loopRange,
+        noteLoop: noteLoopState.range,
       },
       onStateChange: setControllerState,
       onNoteGraded: handleNoteGraded,
@@ -225,6 +239,7 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
   useEffect(() => controllerRef.current?.setReferenceA4Hz(referenceA4Hz), [referenceA4Hz]);
   useEffect(() => controllerRef.current?.setTempoScale(tempoScale), [tempoScale]);
   useEffect(() => controllerRef.current?.setLoopRange(loopRange), [loopRange]);
+  useEffect(() => controllerRef.current?.setNoteLoop(noteLoopState.range), [noteLoopState.range]);
   useEffect(() => controllerRef.current?.beatScheduler.setCountInBars(countInBars), [countInBars]);
   useEffect(() => () => controllerRef.current?.dispose(), []);
 
@@ -263,6 +278,8 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
   const handleResumePractice = () => controllerRef.current?.resume();
   const handleStopPractice = () => {
     controllerRef.current?.stop();
+    setNoteLoopState(INITIAL_NOTE_LOOP_STATE);
+    controllerRef.current?.setNoteLoop(null);
     resetNoteColors();
   };
 
@@ -300,6 +317,8 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
     controllerRef.current?.stop();
     setCurrentScore(score);
     setLoopRange(null);
+    setNoteLoopState(INITIAL_NOTE_LOOP_STATE);
+    controllerRef.current?.setNoteLoop(null);
     setResult(null);
     handleNavigate('play');
   };
@@ -311,10 +330,29 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
   };
 
   const handleLoopHardBars = () => {
-    const range = result ? loopRangeFor(result.hardBars) : null;
-    if (!range) return;
-    setLoopRange(range);
-    controllerRef.current?.setLoopRange(range);
+    const hardBarRange = result ? loopRangeFor(result.hardBars) : null;
+    if (!hardBarRange) return;
+    const notesInRange = timeline.soloNotes.filter(
+      (n) =>
+        n.pitch !== null &&
+        n.measureNumber >= hardBarRange.startMeasure &&
+        n.measureNumber <= hardBarRange.endMeasure,
+    );
+    if (notesInRange.length === 0) return;
+    const startNoteId = notesInRange[0].id;
+    const endNoteId = notesInRange[notesInRange.length - 1].id;
+    setPracticeMode('wait-for-me');
+    controllerRef.current?.setMode('wait-for-me');
+    const nextState = noteLoopReducer(
+      INITIAL_NOTE_LOOP_STATE,
+      { type: 'setLoop', range: { startNoteId, endNoteId } },
+      soloNoteIds,
+    );
+    setNoteLoopState(nextState);
+    controllerRef.current?.setNoteLoop(nextState.range);
+    if (nextState.cursorJumpNoteId) {
+      controllerRef.current?.jumpToNote(nextState.cursorJumpNoteId);
+    }
     setIsResultDismissed(true);
     void handleStartPractice();
   };
@@ -322,6 +360,14 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
   const handlePlayAgain = () => {
     setIsResultDismissed(true);
     void handleStartPractice();
+  };
+
+  const handlePracticeModeChange = (mode: PracticeMode) => {
+    if (mode !== practiceMode) {
+      setNoteLoopState(INITIAL_NOTE_LOOP_STATE);
+      controllerRef.current?.setNoteLoop(null);
+    }
+    setPracticeMode(mode);
   };
 
   // --- Play screen copy -------------------------------------------------------
@@ -405,7 +451,7 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
             totalMeasures={totalMeasures}
             controllerState={controllerState}
             practiceMode={practiceMode}
-            onPracticeModeChange={setPracticeMode}
+            onPracticeModeChange={handlePracticeModeChange}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
             loopRange={loopRange}
