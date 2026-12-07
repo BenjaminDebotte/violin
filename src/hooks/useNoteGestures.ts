@@ -4,6 +4,8 @@ export const TAP_MAX_DURATION_MS = 400;
 export const TAP_MAX_MOVEMENT_PX = 10;
 export const LONG_PRESS_MS = 2000;
 export const HOLD_PROGRESS_START_MS = 300;
+export const PROGRESS_TICK_INTERVAL_MS = 50;
+export const HOLD_VIBRATION_DURATION_MS = 30;
 
 export interface UseNoteGesturesOptions {
   readonly enabled?: boolean;
@@ -105,7 +107,7 @@ export function useNoteGestures({
         );
         optionsRef.current.onHoldProgress?.(progress, s.targetNoteId);
       }
-    }, 50);
+    }, PROGRESS_TICK_INTERVAL_MS);
 
     // Hold timer
     s.holdTimer = setTimeout(() => {
@@ -116,7 +118,7 @@ export function useNoteGestures({
 
       try {
         if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-          navigator.vibrate(30);
+          navigator.vibrate(HOLD_VIBRATION_DURATION_MS);
         }
       } catch {
         /* Ignore vibration errors */

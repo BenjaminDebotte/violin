@@ -268,6 +268,20 @@ export const LOOP_MARKER_CLASS = 'score-loop-marker';
 export const HOLD_RING_CLASS = 'score-hold-ring';
 export const SYSTEM_Y_THRESHOLD_PX = 75;
 
+export const ROSIN_VISUAL_COLOR = '#f0a630';
+export const ARMED_MARKER_RADIUS = 14;
+export const ARMED_MARKER_STROKE_WIDTH = 2.5;
+export const ARMED_MARKER_FILL_OPACITY = '0.15';
+
+export const LOOP_BAND_PAD_X = 6;
+export const LOOP_BAND_PAD_Y = 6;
+export const LOOP_BAND_CORNER_RADIUS = 4;
+export const LOOP_BAND_FILL_OPACITY = '0.2';
+export const LOOP_MARKER_STROKE_WIDTH = 3;
+
+export const HOLD_RING_RADIUS = 14;
+export const HOLD_RING_STROKE_WIDTH = 2.5;
+
 export type BBoxLike = { x: number; y: number; width: number; height: number };
 
 export function safeGetBBox(el: Element | null): BBoxLike | null {
@@ -474,11 +488,11 @@ export function syncLoopVisuals(
       circle.setAttribute('class', ARMED_MARKER_CLASS);
       circle.setAttribute('cx', `${Math.round(cx * 10) / 10}`);
       circle.setAttribute('cy', `${Math.round(cy * 10) / 10}`);
-      circle.setAttribute('r', '14');
-      circle.setAttribute('fill', '#f0a630');
-      circle.setAttribute('fill-opacity', '0.15');
-      circle.setAttribute('stroke', '#f0a630');
-      circle.setAttribute('stroke-width', '2.5');
+      circle.setAttribute('r', `${ARMED_MARKER_RADIUS}`);
+      circle.setAttribute('fill', ROSIN_VISUAL_COLOR);
+      circle.setAttribute('fill-opacity', ARMED_MARKER_FILL_OPACITY);
+      circle.setAttribute('stroke', ROSIN_VISUAL_COLOR);
+      circle.setAttribute('stroke-width', `${ARMED_MARKER_STROKE_WIDTH}`);
       circle.setAttribute('pointer-events', 'none');
       svg.appendChild(circle);
     }
@@ -543,8 +557,8 @@ export function syncLoopVisuals(
         maxY = Math.max(maxY, nb.y + nb.height);
       }
 
-      const padX = 6;
-      const padY = 6;
+      const padX = LOOP_BAND_PAD_X;
+      const padY = LOOP_BAND_PAD_Y;
       const bandX = Math.round((minX - padX) * 10) / 10;
       const bandY = Math.round((minY - padY) * 10) / 10;
       const bandW = Math.round((maxX - minX + padX * 2) * 10) / 10;
@@ -556,9 +570,9 @@ export function syncLoopVisuals(
       rect.setAttribute('y', `${bandY}`);
       rect.setAttribute('width', `${bandW}`);
       rect.setAttribute('height', `${bandH}`);
-      rect.setAttribute('rx', '4');
-      rect.setAttribute('fill', '#f0a630');
-      rect.setAttribute('fill-opacity', '0.2');
+      rect.setAttribute('rx', `${LOOP_BAND_CORNER_RADIUS}`);
+      rect.setAttribute('fill', ROSIN_VISUAL_COLOR);
+      rect.setAttribute('fill-opacity', LOOP_BAND_FILL_OPACITY);
       rect.setAttribute('pointer-events', 'none');
       svg.insertBefore(rect, svg.firstChild);
 
@@ -569,8 +583,8 @@ export function syncLoopVisuals(
         line.setAttribute('y1', `${bandY}`);
         line.setAttribute('x2', `${bandX}`);
         line.setAttribute('y2', `${bandY + bandH}`);
-        line.setAttribute('stroke', '#f0a630');
-        line.setAttribute('stroke-width', '3');
+        line.setAttribute('stroke', ROSIN_VISUAL_COLOR);
+        line.setAttribute('stroke-width', `${LOOP_MARKER_STROKE_WIDTH}`);
         line.setAttribute('stroke-linecap', 'round');
         line.setAttribute('pointer-events', 'none');
         svg.appendChild(line);
@@ -584,8 +598,8 @@ export function syncLoopVisuals(
         line.setAttribute('y1', `${bandY}`);
         line.setAttribute('x2', `${endX}`);
         line.setAttribute('y2', `${bandY + bandH}`);
-        line.setAttribute('stroke', '#f0a630');
-        line.setAttribute('stroke-width', '3');
+        line.setAttribute('stroke', ROSIN_VISUAL_COLOR);
+        line.setAttribute('stroke-width', `${LOOP_MARKER_STROKE_WIDTH}`);
         line.setAttribute('stroke-linecap', 'round');
         line.setAttribute('pointer-events', 'none');
         svg.appendChild(line);
@@ -626,7 +640,7 @@ export function syncHoldProgress(
         ? bbox.y + bbox.height / 2
         : 0;
 
-  const radius = 14;
+  const radius = HOLD_RING_RADIUS;
   const circumference = Math.round(2 * Math.PI * radius * 10) / 10;
   const offset = Math.round(circumference * (1 - Math.min(1, Math.max(0, progress))) * 10) / 10;
 
@@ -636,8 +650,8 @@ export function syncHoldProgress(
   circle.setAttribute('cy', `${Math.round(cy * 10) / 10}`);
   circle.setAttribute('r', `${radius}`);
   circle.setAttribute('fill', 'none');
-  circle.setAttribute('stroke', '#f0a630');
-  circle.setAttribute('stroke-width', '2.5');
+  circle.setAttribute('stroke', ROSIN_VISUAL_COLOR);
+  circle.setAttribute('stroke-width', `${HOLD_RING_STROKE_WIDTH}`);
   circle.setAttribute('stroke-dasharray', `${circumference}`);
   circle.setAttribute('stroke-dashoffset', `${offset}`);
   circle.setAttribute('transform', `rotate(-90 ${Math.round(cx * 10) / 10} ${Math.round(cy * 10) / 10})`);
