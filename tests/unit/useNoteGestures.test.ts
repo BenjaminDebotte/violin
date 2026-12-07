@@ -22,11 +22,47 @@ if (typeof globalThis.PointerEvent === 'undefined') {
   globalThis.PointerEvent = MockPointerEvent;
 }
 
+function setup(opts: { enabled?: boolean; findNoteId?: () => string | null } = {}) {
+  const handlers = {
+    onNoteTap: vi.fn(),
+    onEmptyScoreTap: vi.fn(),
+    onNoteHold: vi.fn(),
+    onHoldProgress: vi.fn(),
+  };
+  let enabled = opts.enabled ?? true;
+  const hook = renderHook(() =>
+    useNoteGestures({
+      enabled,
+      findNoteIdAtPoint: opts.findNoteId ?? (() => 'note-1'),
+      ...handlers,
+    }),
+  );
+  const target = document.createElement('div');
+  hook.result.current.attach(target);
+
+  const dispatch = (type: string, clientX = 100, clientY = 100) =>
+    act(() => {
+      target.dispatchEvent(new PointerEvent(type, { pointerId: 1, clientX, clientY, button: 0 }));
+    });
+
+  return {
+    handlers,
+    down: (x = 100, y = 100) => dispatch('pointerdown', x, y),
+    move: (x = 100, y = 100) => dispatch('pointermove', x, y),
+    up: (x = 100, y = 100) => dispatch('pointerup', x, y),
+    cancel: () => dispatch('pointercancel'),
+    advance: (ms: number) => act(() => vi.advanceTimersByTime(ms)),
+    setEnabled: (val: boolean) => {
+      enabled = val;
+      hook.rerender();
+    },
+  };
+}
+
 describe('useNoteGestures', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
-
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -40,340 +76,107 @@ describe('useNoteGestures', () => {
   });
 
   it('fires onNoteTap when released within 400 ms and moved < 10 px', () => {
-    const onNoteTap = vi.fn();
-    const onEmptyScoreTap = vi.fn();
-    const onNoteHold = vi.fn();
+    const { handlers, down, move, up, advance } = setup();
+    down(100, 100);
+    advance(150);
+    move(102, 102);
+    up(102, 102);
 
-    const { result } = renderHook(() =>
-      useNoteGestures({
-        enabled: true,
-        findNoteIdAtPoint: () => 'note-1',
-        onNoteTap,
-        onEmptyScoreTap,
-        onNoteHold,
-      }),
-    );
-
-    const target = document.createElement('div');
-    result.current.attach(target);
-
-    // Pointer down at (100, 100)
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, button: 0 }),
-      );
-    });
-
-    // Advance 150 ms (< 400 ms) and move 3 px (< 10 px)
-    act(() => {
-      vi.advanceTimersByTime(150);
-      target.dispatchEvent(
-        new PointerEvent('pointermove', { pointerId: 1, clientX: 102, clientY: 102 }),
-      );
-    });
-
-    // Pointer up
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerup', { pointerId: 1, clientX: 102, clientY: 102 }),
-      );
-    });
-
-    expect(onNoteTap).toHaveBeenCalledWith('note-1', { clientX: 102, clientY: 102 });
-    expect(onNoteHold).not.toHaveBeenCalled();
-    expect(onEmptyScoreTap).not.toHaveBeenCalled();
+    expect(handlers.onNoteTap).toHaveBeenCalledWith('note-1', { clientX: 102, clientY: 102 });
+    expect(handlers.onNoteHold).not.toHaveBeenCalled();
+    expect(handlers.onEmptyScoreTap).not.toHaveBeenCalled();
   });
 
   it('fires onEmptyScoreTap when tap is released within 400 ms but no note was hit', () => {
-    const onNoteTap = vi.fn();
-    const onEmptyScoreTap = vi.fn();
+    const { handlers, down, up, advance } = setup({ findNoteId: () => null });
+    down();
+    advance(100);
+    up();
 
-    const { result } = renderHook(() =>
-      useNoteGestures({
-        enabled: true,
-        findNoteIdAtPoint: () => null,
-        onNoteTap,
-        onEmptyScoreTap,
-      }),
-    );
-
-    const target = document.createElement('div');
-    result.current.attach(target);
-
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, button: 0 }),
-      );
-      vi.advanceTimersByTime(100);
-      target.dispatchEvent(
-        new PointerEvent('pointerup', { pointerId: 1, clientX: 100, clientY: 100 }),
-      );
-    });
-
-    expect(onEmptyScoreTap).toHaveBeenCalledWith({ clientX: 100, clientY: 100 });
-    expect(onNoteTap).not.toHaveBeenCalled();
+    expect(handlers.onEmptyScoreTap).toHaveBeenCalledWith({ clientX: 100, clientY: 100 });
+    expect(handlers.onNoteTap).not.toHaveBeenCalled();
   });
 
-  it('fires onNoteHold at 2000 ms without waiting for pointerup, vibrates, and suppresses subsequent tap', () => {
-    const onNoteTap = vi.fn();
-    const onNoteHold = vi.fn();
-    const onHoldProgress = vi.fn();
+  it('fires onNoteHold at 2000 ms but not at 1999 ms, vibrates, and suppresses subsequent tap', () => {
     const vibrateMock = vi.fn();
     navigator.vibrate = vibrateMock;
+    const { handlers, down, up, advance } = setup();
 
-    const { result } = renderHook(() =>
-      useNoteGestures({
-        enabled: true,
-        findNoteIdAtPoint: () => 'note-1',
-        onNoteTap,
-        onNoteHold,
-        onHoldProgress,
-      }),
-    );
+    down();
+    advance(1999);
+    expect(handlers.onNoteHold).not.toHaveBeenCalled();
 
-    const target = document.createElement('div');
-    result.current.attach(target);
-
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, button: 0 }),
-      );
-    });
-
-    // At 1999 ms, hold has not fired yet
-    act(() => {
-      vi.advanceTimersByTime(1999);
-    });
-    expect(onNoteHold).not.toHaveBeenCalled();
-
-    // At 2000 ms, hold fires while pointer is still down!
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(onNoteHold).toHaveBeenCalledWith('note-1', { clientX: 100, clientY: 100 });
+    advance(1);
+    expect(handlers.onNoteHold).toHaveBeenCalledWith('note-1', { clientX: 100, clientY: 100 });
     expect(vibrateMock).toHaveBeenCalledWith(30);
 
-    // Now finger lifts
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerup', { pointerId: 1, clientX: 100, clientY: 100 }),
-      );
-    });
-
-    // onNoteTap must NOT be called
-    expect(onNoteTap).not.toHaveBeenCalled();
+    up();
+    expect(handlers.onNoteTap).not.toHaveBeenCalled();
   });
 
   it('reports hold progress between 300 ms and 2000 ms', () => {
-    const onHoldProgress = vi.fn();
-
-    const { result } = renderHook(() =>
-      useNoteGestures({
-        enabled: true,
-        findNoteIdAtPoint: () => 'note-1',
-        onHoldProgress,
-      }),
-    );
-
-    const target = document.createElement('div');
-    result.current.attach(target);
-
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, button: 0 }),
-      );
-    });
-
-    // At 200 ms: before 300 ms threshold, progress is 0
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    expect(onHoldProgress).not.toHaveBeenCalled();
-
-    // At 300 ms: progress starts (>= 0)
-    act(() => {
-      vi.advanceTimersByTime(100);
-    });
-    expect(onHoldProgress).toHaveBeenCalled();
-
-    // At 1150 ms (halfway between 300 and 2000): progress is ~0.5
-    act(() => {
-      vi.advanceTimersByTime(850);
-    });
-    const lastCall = onHoldProgress.mock.calls[onHoldProgress.mock.calls.length - 1];
-    expect(lastCall[0]).toBeCloseTo(0.5, 1);
-    expect(lastCall[1]).toBe('note-1');
+    const { handlers, down, advance } = setup();
+    down();
+    advance(200);
+    expect(handlers.onHoldProgress).not.toHaveBeenCalled();
+    advance(100);
+    expect(handlers.onHoldProgress).toHaveBeenCalled();
+    advance(850);
+    const calls = handlers.onHoldProgress.mock.calls;
+    expect(calls[calls.length - 1][0]).toBeCloseTo(0.5, 1);
+    expect(calls[calls.length - 1][1]).toBe('note-1');
   });
 
   it('cancels hold when pointer moves more than 10 px (scroll)', () => {
-    const onNoteTap = vi.fn();
-    const onNoteHold = vi.fn();
-    const onHoldProgress = vi.fn();
+    const { handlers, down, move, up, advance } = setup();
+    down(100, 100);
+    advance(500);
+    move(115, 100);
 
-    const { result } = renderHook(() =>
-      useNoteGestures({
-        enabled: true,
-        findNoteIdAtPoint: () => 'note-1',
-        onNoteTap,
-        onNoteHold,
-        onHoldProgress,
-      }),
-    );
-
-    const target = document.createElement('div');
-    result.current.attach(target);
-
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, button: 0 }),
-      );
-      vi.advanceTimersByTime(500);
-      // Move 15 px (scroll)
-      target.dispatchEvent(
-        new PointerEvent('pointermove', { pointerId: 1, clientX: 115, clientY: 100 }),
-      );
-    });
-
-    // Progress reset to 0
-    expect(onHoldProgress).toHaveBeenLastCalledWith(0, null);
-
-    // Advance past 2000 ms
-    act(() => {
-      vi.advanceTimersByTime(2000);
-      target.dispatchEvent(
-        new PointerEvent('pointerup', { pointerId: 1, clientX: 115, clientY: 100 }),
-      );
-    });
-
-    expect(onNoteHold).not.toHaveBeenCalled();
-    expect(onNoteTap).not.toHaveBeenCalled();
+    expect(handlers.onHoldProgress).toHaveBeenLastCalledWith(0, null);
+    advance(2000);
+    up(115, 100);
+    expect(handlers.onNoteHold).not.toHaveBeenCalled();
+    expect(handlers.onNoteTap).not.toHaveBeenCalled();
   });
 
   it('does nothing when released between 400 ms and 2000 ms (neither tap nor hold)', () => {
-    const onNoteTap = vi.fn();
-    const onNoteHold = vi.fn();
-
-    const { result } = renderHook(() =>
-      useNoteGestures({
-        enabled: true,
-        findNoteIdAtPoint: () => 'note-1',
-        onNoteTap,
-        onNoteHold,
-      }),
-    );
-
-    const target = document.createElement('div');
-    result.current.attach(target);
-
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, button: 0 }),
-      );
-      vi.advanceTimersByTime(800); // 800 ms: > 400 ms, < 2000 ms
-      target.dispatchEvent(
-        new PointerEvent('pointerup', { pointerId: 1, clientX: 100, clientY: 100 }),
-      );
-    });
-
-    expect(onNoteTap).not.toHaveBeenCalled();
-    expect(onNoteHold).not.toHaveBeenCalled();
+    const { handlers, down, up, advance } = setup();
+    down();
+    advance(800);
+    up();
+    expect(handlers.onNoteTap).not.toHaveBeenCalled();
+    expect(handlers.onNoteHold).not.toHaveBeenCalled();
   });
 
   it('pointercancel cancels the hold and resets progress', () => {
-    const onNoteHold = vi.fn();
-    const onHoldProgress = vi.fn();
-
-    const { result } = renderHook(() =>
-      useNoteGestures({
-        enabled: true,
-        findNoteIdAtPoint: () => 'note-1',
-        onNoteHold,
-        onHoldProgress,
-      }),
-    );
-
-    const target = document.createElement('div');
-    result.current.attach(target);
-
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, button: 0 }),
-      );
-      vi.advanceTimersByTime(500);
-      target.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 }));
-      vi.advanceTimersByTime(2000);
-    });
-
-    expect(onHoldProgress).toHaveBeenLastCalledWith(0, null);
-    expect(onNoteHold).not.toHaveBeenCalled();
+    const { handlers, down, cancel, advance } = setup();
+    down();
+    advance(500);
+    cancel();
+    advance(2000);
+    expect(handlers.onHoldProgress).toHaveBeenLastCalledWith(0, null);
+    expect(handlers.onNoteHold).not.toHaveBeenCalled();
   });
 
   it('ignores all gestures when enabled is false (Play-Along)', () => {
-    const onNoteTap = vi.fn();
-    const onNoteHold = vi.fn();
-
-    const { result } = renderHook(() =>
-      useNoteGestures({
-        enabled: false,
-        findNoteIdAtPoint: () => 'note-1',
-        onNoteTap,
-        onNoteHold,
-      }),
-    );
-
-    const target = document.createElement('div');
-    result.current.attach(target);
-
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, button: 0 }),
-      );
-      vi.advanceTimersByTime(100);
-      target.dispatchEvent(
-        new PointerEvent('pointerup', { pointerId: 1, clientX: 100, clientY: 100 }),
-      );
-    });
-
-    expect(onNoteTap).not.toHaveBeenCalled();
-    expect(onNoteHold).not.toHaveBeenCalled();
+    const { handlers, down, up, advance } = setup({ enabled: false });
+    down();
+    advance(100);
+    up();
+    expect(handlers.onNoteTap).not.toHaveBeenCalled();
+    expect(handlers.onNoteHold).not.toHaveBeenCalled();
   });
 
   it('clears timers, marks cancelled, and resets progress when enabled flips to false mid-gesture', () => {
-    const onNoteHold = vi.fn();
-    const onHoldProgress = vi.fn();
+    const { handlers, down, advance, setEnabled } = setup();
+    down();
+    advance(500);
+    expect(handlers.onHoldProgress).toHaveBeenCalledWith(expect.any(Number), 'note-1');
 
-    let enabled = true;
-    const { result, rerender } = renderHook(() =>
-      useNoteGestures({
-        enabled,
-        findNoteIdAtPoint: () => 'note-1',
-        onNoteHold,
-        onHoldProgress,
-      }),
-    );
-
-    const target = document.createElement('div');
-    result.current.attach(target);
-
-    act(() => {
-      target.dispatchEvent(
-        new PointerEvent('pointerdown', { pointerId: 1, clientX: 100, clientY: 100, button: 0 }),
-      );
-      vi.advanceTimersByTime(500);
-    });
-
-    expect(onHoldProgress).toHaveBeenCalledWith(expect.any(Number), 'note-1');
-
-    // Flip enabled to false mid-gesture (e.g. user toggled to Play-Along)
-    enabled = false;
-    rerender();
-
-    expect(onHoldProgress).toHaveBeenLastCalledWith(0, null);
-
-    act(() => {
-      vi.advanceTimersByTime(2000);
-    });
-
-    expect(onNoteHold).not.toHaveBeenCalled();
+    setEnabled(false);
+    expect(handlers.onHoldProgress).toHaveBeenLastCalledWith(0, null);
+    advance(2000);
+    expect(handlers.onNoteHold).not.toHaveBeenCalled();
   });
 });
