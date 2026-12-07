@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import App from '../../src/App';
+import * as sessionResultModule from '../../src/modules/practice-coach/sessionResult';
 import { resetInMemoryScoreStore } from '../../src/modules/score-engine/scoreStore';
 
 const singleNoteXml = (title: string, measureNumber = 1, beats = 4) => `<?xml version="1.0" encoding="UTF-8"?>
@@ -397,6 +398,86 @@ describe('App integration: mobile-first Songs / Play / Tune / Settings', () => {
 
     fireEvent.click(within(card).getByRole('button', { name: 'Close results' }));
     expect(screen.queryByTestId('session-summary-card')).not.toBeInTheDocument();
+  });
+
+  it('resets note loop state and controller loop on closing the play screen', async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-note-id="p0-m1-n0"]')).not.toBeNull();
+    });
+
+    const container = document.getElementById('osmd-score-container')!;
+    const el = container.querySelector('[data-note-id="p0-m1-n0"]')!;
+    const rectFn = () =>
+      ({ left: 100, top: 100, right: 110, bottom: 110, width: 10, height: 10, x: 100, y: 100, toJSON: () => ({}) }) as DOMRect;
+    el.getBoundingClientRect = rectFn;
+    const head = el.querySelector('.vf-notehead');
+    if (head) head.getBoundingClientRect = rectFn;
+
+    const viewport = screen.getByTestId('score-scroll-viewport');
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        viewport.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: 105, clientY: 105, button: 0 }));
+        vi.advanceTimersByTime(2000);
+        viewport.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 105, clientY: 105, button: 0 }));
+      });
+      expect(screen.getByText('Loop start set. Tap the end note.')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Close practice -> navigates to songs
+    fireEvent.click(screen.getByRole('button', { name: 'Close practice' }));
+    expect(screen.getByRole('heading', { name: 'Songs' })).toBeInTheDocument();
+
+    // Reopen practice
+    fireEvent.click(screen.getByRole('button', { name: /play twinkle/i }));
+    // Note loop state is reset (armed banner gone)
+    expect(screen.queryByText('Loop start set. Tap the end note.')).not.toBeInTheDocument();
+  });
+
+  it('shows a notice via library notice when looping hard bars with no solo notes', async () => {
+    const score = {
+      id: 'single-note',
+      title: 'Single Note Etude',
+      fileName: 'single-note.musicxml',
+      format: 'musicxml' as const,
+      isBuiltIn: false,
+      xmlContent: singleNoteXml('Single Note Etude'),
+    };
+
+    // Mock buildSessionResult so hardBars is a bar with no solo notes (bar 99)
+    vi.spyOn(sessionResultModule, 'buildSessionResult').mockReturnValueOnce({
+      mode: 'wait-for-me',
+      summary: {
+        totalNotes: 1,
+        greenCount: 1,
+        yellowCount: 0,
+        redCount: 0,
+        accuracyPercent: 100,
+        averageAbsCentsDelta: 0,
+        problemMeasures: [],
+      },
+      hardBars: [99],
+    });
+
+    render(<App initialScore={score} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start Practice' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause Practice' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /simulate an in-tune note/i }));
+
+    const card = await screen.findByTestId('session-summary-card');
+    const loopBtn = within(card).getByRole('button', { name: /loop bar 99/i });
+    expect(loopBtn).toBeInTheDocument();
+
+    fireEvent.click(loopBtn);
+
+    // Shows notice
+    const notice = await screen.findByTestId('library-notice');
+    expect(notice).toHaveTextContent(/No solo notes found/i);
   });
 
   it('can start and stop a Play-Along session on a score whose first bar is numbered 2', async () => {

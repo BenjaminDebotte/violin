@@ -320,6 +320,8 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
 
   const handleClosePlay = () => {
     controllerRef.current?.stop();
+    setNoteLoopState(INITIAL_NOTE_LOOP_STATE);
+    controllerRef.current?.setNoteLoop(null);
     if (mixer.droneActive) setMixer((prev) => ({ ...prev, droneActive: false }));
     handleNavigate('songs');
   };
@@ -333,7 +335,10 @@ export default function App({ initialAudioEngine, initialMicManager, initialScor
         n.measureNumber >= hardBarRange.startMeasure &&
         n.measureNumber <= hardBarRange.endMeasure,
     );
-    if (notesInRange.length === 0) return;
+    if (notesInRange.length === 0) {
+      setLibraryNotice('No solo notes found in the selected hard bars to loop.');
+      return;
+    }
     const startNoteId = notesInRange[0].id;
     const endNoteId = notesInRange[notesInRange.length - 1].id;
     setPracticeMode('wait-for-me');
