@@ -103,4 +103,27 @@ describe('ScoreViewport loop visuals in SVG', () => {
     syncHoldProgress(container, null, 0);
     expect(container.querySelector('.score-hold-ring')).toBeNull();
   });
+
+  it('groups notes with ledger-line leaps on the same system and splits systems 150 px apart', () => {
+    // System 1: n1 and n2 are 60 px apart in Y (e.g. ledger line leap)
+    const n1 = createSvgNoteElement('n1', 50, 40, 10, 10);
+    const n2 = createSvgNoteElement('n2', 150, 100, 10, 10);
+    // System 2: 150 px below system 1 (190 vs 40), n3 and n4 are 60 px apart in Y
+    const n3 = createSvgNoteElement('n3', 50, 190, 10, 10);
+    const n4 = createSvgNoteElement('n4', 150, 250, 10, 10);
+
+    svg.appendChild(n1);
+    svg.appendChild(n2);
+    svg.appendChild(n3);
+    svg.appendChild(n4);
+
+    const loopSpan: NoteLoopRange = { startNoteId: 'n1', endNoteId: 'n4' };
+    const soloIds = ['n1', 'n2', 'n3', 'n4'];
+
+    syncLoopVisuals(container, loopSpan, null, soloIds);
+
+    // Must group into exactly 2 systems -> 2 loop bands
+    const bands = container.querySelectorAll('.score-loop-band');
+    expect(bands.length).toBe(2);
+  });
 });

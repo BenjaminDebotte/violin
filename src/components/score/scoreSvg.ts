@@ -266,6 +266,7 @@ export const ARMED_MARKER_CLASS = 'score-armed-marker';
 export const LOOP_BAND_CLASS = 'score-loop-band';
 export const LOOP_MARKER_CLASS = 'score-loop-marker';
 export const HOLD_RING_CLASS = 'score-hold-ring';
+export const SYSTEM_Y_THRESHOLD_PX = 75;
 
 export type BBoxLike = { x: number; y: number; width: number; height: number };
 
@@ -516,10 +517,10 @@ export function syncLoopVisuals(
 
     if (noteBoxes.length === 0) return;
 
-    // Group notes by line/system (close y within 30px)
+    // Group notes by line/system (threshold well below system spacing, e.g. 75 px)
     const systems: NoteBox[][] = [];
     for (const nb of noteBoxes) {
-      let sys = systems.find((s) => Math.abs(s[0].y - nb.y) < 30);
+      let sys = systems.find((s) => Math.abs(s[0].y - nb.y) < SYSTEM_Y_THRESHOLD_PX);
       if (!sys) {
         sys = [];
         systems.push(sys);
