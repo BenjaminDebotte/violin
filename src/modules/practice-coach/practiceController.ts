@@ -616,6 +616,7 @@ export class PracticeController {
 
   public setNoteLoop(noteLoop: NoteLoopRange | null): void {
     this._noteLoop = noteLoop;
+    this._loopCount = 0;
     this._resetHint();
     this._waitForMeEvaluator.setNoteLoop(noteLoop);
     this._resetCursorToStart();

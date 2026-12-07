@@ -176,6 +176,32 @@ describe('PracticeController noteLoop and jumpToNote', () => {
     controller.dispose();
   });
 
+  it('resets loopCount to 0 when setNoteLoop sets a new range', async () => {
+    const controller = new PracticeController({
+      timeline,
+      audioEngine,
+      settings: { mode: 'wait-for-me' },
+      holdDurationSec: 0.15,
+    });
+
+    controller.setNoteLoop({ startNoteId: 'n1', endNoteId: 'n2' });
+    await controller.start();
+
+    // Wrap once so loopCount becomes 1
+    controller.handlePitchSample(createSample(440.0, 1.0));
+    controller.handlePitchSample(createSample(440.0, 1.16));
+    controller.handlePitchSample(createSample(493.88, 2.0));
+    controller.handlePitchSample(createSample(493.88, 2.16));
+    expect(controller.loopCount).toBe(1);
+
+    // Setting a new loop range resets loopCount
+    controller.setNoteLoop({ startNoteId: 'n2', endNoteId: 'n3' });
+    expect(controller.loopCount).toBe(0);
+
+    controller.stop();
+    controller.dispose();
+  });
+
   it('clears noteLoop with setNoteLoop(null)', () => {
     const controller = new PracticeController({
       timeline,
